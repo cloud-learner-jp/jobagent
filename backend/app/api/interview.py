@@ -26,13 +26,25 @@ class ChatRequest(BaseModel):
 @router.post("/interview/chat")
 async def chat(req: ChatRequest) -> StreamingResponse:
     # ユーザーの回答を、直前の質問（選択肢）に紐づけて履歴に残す
+    answered_log_id = None
     if req.message != START_TOKEN:
         with SessionLocal() as db:
-            factdb.record_answer(db, session_id=req.session_id, answer=req.message)
+            answered_log_id = factdb.record_answer(db, session_id=req.session_id, answer=req.message)
 
     async def sse():
+        # このターン（＝この回答）で保存された事実のラベルを集めておく
+        saved_confidences: list[str] = []
         async for ev in stream_interview(req.session_id, req.message):
+            if ev.get("type") == "saved" and ev.get("confidence"):
+                saved_confidences.append(ev["confidence"])
             yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+
+        # 応答を流し終えたら、回答の結果ラベルを履歴に書き戻す（⑦改善担当の学習材料）
+        if answered_log_id is not None and saved_confidences:
+            with SessionLocal() as db:
+                factdb.set_resulting_confidence(
+                    db, log_id=answered_log_id, confidences=saved_confidences
+                )
 
     return StreamingResponse(
         sse(),

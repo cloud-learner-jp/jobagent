@@ -84,20 +84,30 @@ npm run dev
 
 ### AIモデルの設定（インタビュー担当）
 何も設定しなければ **デモモード**（台本で動く。APIキー不要）で起動します。
-本物のエージェントを動かすには、`backend/.env` などで環境変数を設定してから起動します。
+本物のエージェントを動かすには、`backend/.env` に設定を書いてから **バックエンドを起動（または再起動）** します。
+`.env` は Git に入りません。起動時に自動で読み込まれます（OS の環境変数が設定済みならそちらが優先）。
 
-```bash
+```powershell
+cd backend
+Copy-Item .env.example .env
+notepad .env
+```
+
+```ini
 # Claude API を使う場合
-export ANTHROPIC_API_KEY=sk-ant-...
-# 任意：モデルを変える
-export ANTHROPIC_MODEL_ID=claude-sonnet-5-5
+ANTHROPIC_API_KEY=（console.anthropic.com で発行したキー）
+# 任意：モデルを変える（空なら claude-sonnet-5-5）
+ANTHROPIC_MODEL_ID=
 
 # Bedrock を使う場合（AWS の認証情報が必要）
-export LLM_PROVIDER=bedrock
-export AWS_REGION=ap-northeast-1
-export BEDROCK_MODEL_ID=<Bedrockコンソールのモデルカタログで確認したID>
+LLM_PROVIDER=bedrock
+AWS_REGION=ap-northeast-1
+BEDROCK_MODEL_ID=（Bedrockコンソールのモデルカタログで確認したID）
 ```
-画面右上のバッジが「デモモード」から「Claude API」「Bedrock」に変われば切り替わっています。
+`http://localhost:8000/api/interview/status` が `{"provider":"anthropic"}`（または `bedrock`）を返せば切り替わっています。
+画面右上のバッジも「デモモード」から「Claude API」「Bedrock」に変わります。
+
+> `uvicorn --reload` は `.py` の変更しか検知しないので、`.env` を書き換えたらバックエンドを再起動してください。
 
 ### 接続先の変更
 `frontend/.env.local` に書きます。

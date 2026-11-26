@@ -4,3 +4,4 @@ sqlalchemy>=2.0
 psycopg[binary]>=3.1
 boto3
 strands-agents[anthropic]>=1.0   # エージェント本体＋Claude API 接続（デモモードでも import が必要）
+python-dotenv>=1.0              # backend/.env を起動時に読む
