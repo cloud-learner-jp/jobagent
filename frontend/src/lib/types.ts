@@ -105,6 +105,8 @@ export type InterviewEvent =
       projectId: string | null;
     }
   | { type: "choices"; question: string; options: string[]; allowMultiple: boolean }
+  // 応答が出力上限で切れたので、サーバーが自動で続きを生成している（エラーではない）
+  | { type: "continuing"; attempt: number; maxAttempts: number }
   | { type: "error"; message: string }
   | { type: "done" };
 
@@ -121,6 +123,8 @@ export type ChatMessage =
       saved: SavedFact[];
       choices: ChoicesPrompt | null;
       activeTool: string | null;
+      // 続きを生成中なら { attempt: 1, maxAttempts: 2 } のように入る。生成が再開したら null に戻す
+      continuing: { attempt: number; maxAttempts: number } | null;
       error: string | null;
       streaming: boolean;
     };
