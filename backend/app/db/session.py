@@ -31,6 +31,13 @@ def _url_from_secret(secret_id: str) -> str:
     )
 
 
+def _json_dumps(value) -> str:
+    """JSON 列の書き出し。日本語をエスケープ（「バックスラッシュ＋u＋16進4桁」の形）にせず
+    そのまま保存し、DB を直接見ても読めるようにする。
+    以前のエスケープ形式も正しい JSON なので、読み出し（json.loads）は新旧どちらも同じように読める。"""
+    return json.dumps(value, ensure_ascii=False)
+
+
 @lru_cache
 def get_engine() -> Engine:
     if secret_id := os.getenv("DB_SECRET_ID"):
@@ -40,7 +47,9 @@ def get_engine() -> Engine:
         url = os.getenv("DATABASE_URL") or "sqlite:///./jobagent.db"
 
     if url.startswith("sqlite"):
-        engine = create_engine(url, connect_args={"check_same_thread": False})
+        engine = create_engine(
+            url, connect_args={"check_same_thread": False}, json_serializer=_json_dumps
+        )
 
         # SQLite は外部キー制約がデフォルト無効なので有効化
         @event.listens_for(engine, "connect")
@@ -49,7 +58,9 @@ def get_engine() -> Engine:
 
         return engine
 
-    return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5)
+    return create_engine(
+        url, pool_pre_ping=True, pool_size=5, max_overflow=5, json_serializer=_json_dumps
+    )
 
 
 SessionLocal = sessionmaker(bind=get_engine(), expire_on_commit=False)
