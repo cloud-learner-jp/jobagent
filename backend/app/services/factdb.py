@@ -246,8 +246,8 @@ def log_question(
     return log
 
 
-def record_answer(db: Session, *, session_id: str, answer: str) -> None:
-    """直前の未回答の質問に、ユーザーの回答を記録する"""
+def record_answer(db: Session, *, session_id: str, answer: str) -> Optional[int]:
+    """直前の未回答の質問に、ユーザーの回答を記録する。記録した履歴の id を返す（無ければ None）"""
     log = db.scalar(
         select(InterviewLog)
         .where(InterviewLog.session_id == session_id, InterviewLog.user_answer.is_(None))
@@ -256,6 +256,27 @@ def record_answer(db: Session, *, session_id: str, answer: str) -> None:
     if log:
         log.user_answer = answer
         db.commit()
+        return log.id
+    return None
+
+
+# 確からしさの低い順。複数の事実が保存されたときは一番低いものを採る（「迷ったら低い方」のルールに合わせる）
+_CONF_RANK = {"estimated": 0, "recalled": 1, "confirmed": 2}
+
+
+def set_resulting_confidence(db: Session, *, log_id: int, confidences: list[str]) -> Optional[str]:
+    """回答の結果として保存された事実のラベルを、インタビュー履歴に書き戻す。
+
+    1つの回答から複数の事実が保存され、ラベルが分かれた場合は一番低いものを記録する。
+    書き戻したラベルを返す（対象が無ければ None）。
+    """
+    valid = [c for c in confidences if c in _CONF_RANK]
+    log = db.get(InterviewLog, log_id)
+    if not valid or log is None:
+        return None
+    log.resulting_confidence = min(valid, key=_CONF_RANK.__getitem__)
+    db.commit()
+    return log.resulting_confidence
 
 
 # ------------------------------------------------------------
