@@ -104,6 +104,15 @@ claude.ai のチャットで設計・実装してきた内容を、Claude Code �
 
 ### タスク3.5：インタビュー担当の調整（次にやる）
 ブランチ：`fix/interviewer-prompt`
+
+**一部対応済み（PR: fix/interviewer-max-tokens、2026-11-27）**：オーナーが職務経歴書を貼り付けたところ、
+出力上限（max_tokens=2048）で応答が切れ、`save_project` 3件が未実行のまま「エラー」で止まった。
+- `max_tokens` を 16000 に（`LLM_MAX_TOKENS`）。上限で切れたら最大2回（`LLM_MAX_CONTINUATIONS`）自動で続きを生成し、画面は「続行中」表示
+- プロンプト：長い経歴はまずプロジェクト一覧だけ保存 → 1件ずつ詳細確認。貼り付けた文書の情報は `source=document`
+- ツールを順番に実行（`SequentialToolExecutor`）。並列だと `save_project` 同時呼び出しでプロジェクトIDが重複していた
+- 止まった会話で `jobagent.db` に残ったデータの扱いはオーナーが判断（本物の経歴なので一覧はチャットでのみ提示。リポジトリには書かない）
+
+残り：
 1. オーナーがブラウザ（`/interview`）で数往復試し、気になった点を集める
 2. 既知の課題（選択肢を本文に書く／2問同時／`save_project` の上書きで確からしさが下がる）を `prompts.py`・`tools.py`・`factdb.py` で対応
    - 確からしさが下がる問題は、プロンプトだけに頼らず `factdb.upsert_project` 側でも防ぐのが安全
