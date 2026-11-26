@@ -29,21 +29,50 @@ jobagent-app/
 
 ## ローカルで動かす
 
+### 必要なもの
+- Python 3.12 以上（3.14 で動作確認済み）
+- Node.js 20 以上（v26 で動作確認済み）。`node --version` が通らない場合は https://nodejs.org からインストールし、
+  **ターミナルを開き直す**（PATH は新しく開いたターミナルにしか反映されません）
+
 ターミナルを2つ開きます。
 
-**1. バックエンド**
-```bash
+**1. バックエンド（Windows / PowerShell）**
+```powershell
 cd backend
 python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python -m app.db.init_db           # 経歴DB（jobagent.db）を作成
 uvicorn app.main:app --reload --port 8000
 ```
-→ http://localhost:8000/docs で API ドキュメントが見られます
+→ http://localhost:8000/docs で API ドキュメントが見られます。
+`http://localhost:8000/api/health` が `{"status":"ok"}` を返せば起動成功です。
+
+> **`Activate.ps1` で「このシステムではスクリプトの実行が無効になっている」と出たら**
+> PowerShell の実行ポリシーが原因です。次のどちらかで対処します。
+> ```powershell
+> # そのターミナルだけ一時的に許可（おすすめ）
+> Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+> # 自分のユーザーで恒久的に許可
+> Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+> ```
+> 有効化せずに `.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000` と直接実行しても動きます。
+
+<details>
+<summary>macOS / Linux の場合</summary>
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python -m app.db.init_db
+uvicorn app.main:app --reload --port 8000
+```
+</details>
 
 **2. フロントエンド**
-```bash
+```powershell
 cd frontend
 npm install
 npm run dev
@@ -79,11 +108,11 @@ API_BASE_URL=http://localhost:8000
 ## shadcn/ui について
 `components/ui/` の部品は shadcn/ui と同じ書き方で手作りしています。
 ほかの部品（Dialog、Tabs、Table など）が欲しくなったら、ローカルで次を実行して追加できます。
-```bash
+```powershell
 cd frontend
-npx shadcn@latest init     # 初回のみ。既存の globals.css は上書きされるので注意
 npx shadcn@latest add dialog tabs table
 ```
+`npx shadcn init` は `globals.css`（ダークテーマの色）を上書きするので **実行しないでください**。
 
 ## ロードマップ
 | フェーズ | 内容 |

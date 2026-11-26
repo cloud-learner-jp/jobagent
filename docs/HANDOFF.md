@@ -3,7 +3,7 @@
 claude.ai のチャットで設計・実装してきた内容を、Claude Code に引き継ぐためのメモ。
 **Claude Code はこのファイルの「次のタスク」を上から順に進める。** 終わったら更新すること。
 
-最終更新：2026-11-26（フェーズ1完了、GitHub 初回 push 済み、タスク1完了）
+最終更新：2026-11-26（フェーズ1完了、GitHub 初回 push 済み、タスク1・2完了）
 
 ---
 
@@ -75,7 +75,12 @@ claude.ai のチャットで設計・実装してきた内容を、Claude Code �
 3. `git add .` で CRLF 警告が出なくなったことを確認
 4. PR を作成
 
-### タスク2：ローカル環境で起動確認（Windows）
+### ~~タスク2：ローカル環境で起動確認（Windows）~~ ✅ 完了（PR: fix/windows-setup）
+- `requirements.txt` に `strands-agents[anthropic]` が抜けていて、デモモードでも起動時に import エラーになっていたので追加
+- README を PowerShell 手順に修正（`Activate.ps1`、実行ポリシーの対処、Node.js の前提、`shadcn init` を実行しない注意）
+- 確認環境：Windows 11 / Python 3.14 / Node v26。`npm run build` 型エラーなし、`/api/health`・`/api/interview/status`（demo）・`/api/interview/chat` の SSE を確認
+- 残課題：`npm audit` で Next.js 同梱の postcss に脆弱性（high）。解消には Next 16 へのメジャー更新が必要 → 別タスクで検討
+
 1. `backend` に venv を作成し `pip install -r requirements.txt`
 2. `frontend` で `npm install`
 3. 両方を起動し、`/` と `/interview` をデモモードで確認
