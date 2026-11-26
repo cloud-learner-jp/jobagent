@@ -100,6 +100,14 @@ export function ChatBubble({
           </p>
         )}
 
+        {message.streaming && message.continuing && (
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Loader2 className="size-3 animate-spin" />
+            応答が長くなったため、続きを生成しています（{message.continuing.attempt}/
+            {message.continuing.maxAttempts}）
+          </p>
+        )}
+
         {message.error && (
           <p className="flex items-start gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-xs text-danger">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
