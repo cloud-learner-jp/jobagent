@@ -39,7 +39,8 @@ def _build_model():
 
         return AnthropicModel(
             client_args={"api_key": os.environ["ANTHROPIC_API_KEY"]},
-            model_id=os.getenv("ANTHROPIC_MODEL_ID", "claude-sonnet-5-5"),
+            # `or` で既定値：.env に「ANTHROPIC_MODEL_ID=」と空で書かれていても既定モデルを使う
+            model_id=os.getenv("ANTHROPIC_MODEL_ID") or "claude-sonnet-5-5",
             max_tokens=2048,
         )
     if p == "bedrock":
