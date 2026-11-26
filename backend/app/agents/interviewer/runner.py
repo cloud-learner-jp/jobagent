@@ -90,12 +90,16 @@ _agents: dict = {}
 
 def _get_agent(session_id: str):
     from strands import Agent
+    from strands.tools.executors import SequentialToolExecutor
 
     if session_id not in _agents:
         _agents[session_id] = Agent(
             model=_build_model(),
             system_prompt=SYSTEM_PROMPT,
             tools=build_tools(session_id),
+            # ツールは1つずつ順番に実行する。既定の並列実行だと、save_project を同時に呼んだときに
+            # 「次のプロジェクトID」を2つの呼び出しが同時に数えてしまい、ID が重複してエラーになるため
+            tool_executor=SequentialToolExecutor(),
             callback_handler=None,  # 標準出力への表示を止める
         )
     return _agents[session_id]
