@@ -36,17 +36,24 @@ type AssistantMessage = Extract<ChatMessage, { role: "assistant" }>;
 function applyEvent(msg: AssistantMessage, ev: InterviewEvent): AssistantMessage {
   switch (ev.type) {
     case "text":
-      return { ...msg, text: msg.text + ev.delta, activeTool: null };
+      return { ...msg, text: msg.text + ev.delta, activeTool: null, continuing: null };
     case "tool":
-      return { ...msg, activeTool: ev.name };
+      return { ...msg, activeTool: ev.name, continuing: null };
     case "saved":
       return { ...msg, saved: [...msg.saved, ev], activeTool: null };
     case "choices":
       return { ...msg, choices: ev, activeTool: null };
+    case "continuing":
+      // 切れた応答の続きを待つ。途中で止まったツールの表示は消しておく
+      return {
+        ...msg,
+        activeTool: null,
+        continuing: { attempt: ev.attempt, maxAttempts: ev.maxAttempts },
+      };
     case "error":
-      return { ...msg, error: ev.message };
+      return { ...msg, error: ev.message, continuing: null };
     case "done":
-      return { ...msg, streaming: false, activeTool: null };
+      return { ...msg, streaming: false, activeTool: null, continuing: null };
   }
 }
 
@@ -85,6 +92,7 @@ export function InterviewWorkspace({
         saved: [],
         choices: null,
         activeTool: null,
+        continuing: null,
         error: null,
         streaming: true,
       };

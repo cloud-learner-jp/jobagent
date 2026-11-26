@@ -58,6 +58,15 @@ uvicorn app.main:app --reload --port 8000
 > ```
 > 有効化せずに `.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000` と直接実行しても動きます。
 
+> **Windows で `--reload` がコードの変更を拾わないことがある**
+> エディタや `git checkout` / `git pull` で書き換えたファイルを、変更検知（WatchFiles）が見落とし、
+> **古いコードのまま動き続ける** ことがあります（ログに `Reloading...` が出ないのが目印）。
+> 次のようにポーリング方式で起動すると確実です。迷ったら、pull の後はバックエンドを再起動してください。
+> ```powershell
+> $env:WATCHFILES_FORCE_POLLING = "true"
+> uvicorn app.main:app --reload --port 8000
+> ```
+
 <details>
 <summary>macOS / Linux の場合</summary>
 
