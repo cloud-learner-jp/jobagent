@@ -36,7 +36,8 @@ def get_engine() -> Engine:
     if secret_id := os.getenv("DB_SECRET_ID"):
         url = _url_from_secret(secret_id)
     else:
-        url = os.getenv("DATABASE_URL", "sqlite:///./jobagent.db")
+        # `or` で既定値：.env に「DATABASE_URL=」と空で書かれていても SQLite を使う
+        url = os.getenv("DATABASE_URL") or "sqlite:///./jobagent.db"
 
     if url.startswith("sqlite"):
         engine = create_engine(url, connect_args={"check_same_thread": False})
