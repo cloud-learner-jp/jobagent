@@ -1,0 +1,15 @@
+import type { NextConfig } from "next";
+
+const API_BASE = process.env.API_BASE_URL ?? "http://localhost:8000";
+
+const nextConfig: NextConfig = {
+  // ブラウザからの /api/* を FastAPI に転送する。
+  // これでブラウザは同じドメインに話しかけるだけでよく、CORS 設定も不要になる。
+  async rewrites() {
+    return [{ source: "/api/:path*", destination: `${API_BASE}/api/:path*` }];
+  },
+  // コンテナで動かすための最小構成ビルド（AWS デプロイ時に使う）
+  output: "standalone",
+};
+
+export default nextConfig;

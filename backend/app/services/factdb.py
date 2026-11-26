@@ -1,0 +1,319 @@
+"""
+経歴ファクトDBの読み書き（エージェントのツールとAPIの両方から使う）
+
+ここに処理をまとめておくと、
+  - エージェント（LLM）からの書き込み
+  - デモモードの台本からの書き込み
+  - 画面表示用の読み出し
+がすべて同じルールを通るので、データの一貫性を保てる。
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.db.models import (
+    CONFIDENCE,
+    DEPTH,
+    EMPLOYMENT,
+    INITIATIVE,
+    OWNERSHIP,
+    PHASE,
+    SOURCE,
+    TOOL_CATEGORY,
+    Achievement,
+    Episode,
+    InterviewLog,
+    Learning,
+    Project,
+    ProjectTool,
+    Task,
+    Tool,
+)
+
+CONF_LABEL = {"confirmed": "確定", "recalled": "想起", "estimated": "推定"}
+
+
+class FactDbError(ValueError):
+    """入力値の誤り。エージェントにはこのメッセージを返して言い直させる。"""
+
+
+def _check(value: Optional[str], allowed: tuple[str, ...], field: str) -> Optional[str]:
+    if value is None or value == "":
+        return None
+    if value not in allowed:
+        raise FactDbError(f"{field} は {list(allowed)} のいずれかで指定してください（受け取った値: {value}）")
+    return value
+
+
+def _require_project(db: Session, project_id: str) -> Project:
+    p = db.get(Project, project_id)
+    if p is None:
+        raise FactDbError(f"プロジェクト {project_id} は存在しません。list_projects で確認してください")
+    return p
+
+
+def _next_project_id(db: Session) -> str:
+    ids = db.scalars(select(Project.id)).all()
+    nums = [int(i[1:]) for i in ids if i.startswith("P") and i[1:].isdigit()]
+    return f"P{(max(nums) + 1) if nums else 1:03d}"
+
+
+# ------------------------------------------------------------
+# 書き込み
+# ------------------------------------------------------------
+def upsert_project(
+    db: Session,
+    *,
+    project_id: Optional[str] = None,
+    title: Optional[str] = None,
+    company: Optional[str] = None,
+    client_industry: Optional[str] = None,
+    employment_type: Optional[str] = None,
+    start_ym: Optional[str] = None,
+    end_ym: Optional[str] = None,
+    period_confidence: Optional[str] = None,
+    role: Optional[str] = None,
+    team_size: Optional[int] = None,
+    team_size_is_estimate: Optional[bool] = None,
+    summary: Optional[str] = None,
+    confidence: Optional[str] = None,
+    source: Optional[str] = None,
+) -> Project:
+    _check(employment_type, EMPLOYMENT, "employment_type")
+    _check(period_confidence, CONFIDENCE[:3], "period_confidence")
+    _check(confidence, CONFIDENCE, "confidence")
+    _check(source, SOURCE, "source")
+
+    if project_id:
+        p = _require_project(db, project_id)
+    else:
+        if not title:
+            raise FactDbError("新しいプロジェクトには title が必要です")
+        p = Project(id=_next_project_id(db), title=title)
+        db.add(p)
+
+    fields = dict(
+        title=title, company=company, client_industry=client_industry,
+        employment_type=employment_type, start_ym=start_ym, end_ym=end_ym,
+        period_confidence=period_confidence, role=role, team_size=team_size,
+        team_size_is_estimate=team_size_is_estimate, summary=summary,
+        confidence=confidence, source=source,
+    )
+    for k, v in fields.items():
+        if v is not None and v != "":
+            setattr(p, k, v)
+    db.commit()
+    return p
+
+
+def add_task(
+    db: Session,
+    *,
+    project_id: str,
+    description: str,
+    phase: Optional[str] = None,
+    ownership: Optional[str] = None,
+    initiative: Optional[str] = None,
+    frequency: Optional[str] = None,
+    confidence: str = "confirmed",
+    source: str = "memory",
+) -> Task:
+    _require_project(db, project_id)
+    t = Task(
+        project_id=project_id,
+        description=description,
+        phase=_check(phase, PHASE, "phase"),
+        ownership=_check(ownership, OWNERSHIP, "ownership"),
+        initiative=_check(initiative, INITIATIVE, "initiative"),
+        frequency=frequency or None,
+        confidence=_check(confidence, CONFIDENCE, "confidence") or "confirmed",
+        source=_check(source, SOURCE, "source") or "memory",
+    )
+    db.add(t)
+    db.commit()
+    return t
+
+
+def update_task(db: Session, *, task_id: int, **changes) -> Task:
+    t = db.get(Task, task_id)
+    if t is None:
+        raise FactDbError(f"作業 {task_id} は存在しません")
+    checks = {"phase": PHASE, "ownership": OWNERSHIP, "initiative": INITIATIVE,
+              "confidence": CONFIDENCE, "source": SOURCE}
+    for k, v in changes.items():
+        if v is None or v == "":
+            continue
+        if k in checks:
+            _check(v, checks[k], k)
+        setattr(t, k, v)
+    db.commit()
+    return t
+
+
+def add_tool_usage(
+    db: Session,
+    *,
+    project_id: str,
+    tool_name: str,
+    category: Optional[str] = None,
+    usage_detail: Optional[str] = None,
+    depth: Optional[str] = None,
+    confidence: str = "confirmed",
+    source: str = "memory",
+) -> ProjectTool:
+    _require_project(db, project_id)
+    _check(category, TOOL_CATEGORY, "category")
+    tool = db.scalar(select(Tool).where(Tool.name == tool_name))
+    if tool is None:
+        tool = Tool(name=tool_name, category=category)
+        db.add(tool)
+        db.flush()
+    pt = db.get(ProjectTool, (project_id, tool.id))
+    if pt is None:
+        pt = ProjectTool(project_id=project_id, tool_id=tool.id)
+        db.add(pt)
+    pt.usage_detail = usage_detail or pt.usage_detail
+    pt.depth = _check(depth, DEPTH, "depth") or pt.depth
+    pt.confidence = _check(confidence, CONFIDENCE, "confidence") or "confirmed"
+    pt.source = _check(source, SOURCE, "source") or "memory"
+    db.commit()
+    return pt
+
+
+def add_achievement(
+    db: Session,
+    *,
+    project_id: str,
+    description: str,
+    metric_value: Optional[str] = None,
+    is_estimate: bool = False,
+    confidence: str = "confirmed",
+    source: str = "memory",
+) -> Achievement:
+    _require_project(db, project_id)
+    a = Achievement(
+        project_id=project_id,
+        description=description,
+        metric_value=metric_value or None,
+        is_estimate=bool(is_estimate),
+        confidence=_check(confidence, CONFIDENCE, "confidence") or "confirmed",
+        source=_check(source, SOURCE, "source") or "memory",
+    )
+    db.add(a)
+    db.commit()
+    return a
+
+
+def add_episode(
+    db: Session,
+    *,
+    project_id: str,
+    title: str,
+    situation: Optional[str] = None,
+    task: Optional[str] = None,
+    action: Optional[str] = None,
+    result: Optional[str] = None,
+    learned: Optional[str] = None,
+    confidence: str = "confirmed",
+) -> Episode:
+    _require_project(db, project_id)
+    e = Episode(
+        project_id=project_id, title=title, situation=situation, task=task,
+        action=action, result=result, learned=learned,
+        confidence=_check(confidence, CONFIDENCE, "confidence") or "confirmed",
+    )
+    db.add(e)
+    db.commit()
+    return e
+
+
+# ------------------------------------------------------------
+# インタビュー履歴（AIの提案と本人の回答を分けて残す）
+# ------------------------------------------------------------
+def log_question(
+    db: Session, *, session_id: str, question: str,
+    suggestions: Optional[list[str]] = None, project_id: Optional[str] = None,
+) -> InterviewLog:
+    if project_id and db.get(Project, project_id) is None:
+        project_id = None
+    log = InterviewLog(session_id=session_id, project_id=project_id,
+                       question=question, ai_suggestions=suggestions or None)
+    db.add(log)
+    db.commit()
+    return log
+
+
+def record_answer(db: Session, *, session_id: str, answer: str) -> None:
+    """直前の未回答の質問に、ユーザーの回答を記録する"""
+    log = db.scalar(
+        select(InterviewLog)
+        .where(InterviewLog.session_id == session_id, InterviewLog.user_answer.is_(None))
+        .order_by(InterviewLog.id.desc())
+    )
+    if log:
+        log.user_answer = answer
+        db.commit()
+
+
+# ------------------------------------------------------------
+# 読み出し
+# ------------------------------------------------------------
+def list_projects(db: Session) -> list[Project]:
+    return list(
+        db.scalars(
+            select(Project)
+            .options(
+                selectinload(Project.tasks),
+                selectinload(Project.tools).selectinload(ProjectTool.tool),
+                selectinload(Project.achievements),
+                selectinload(Project.episodes),
+            )
+            .order_by(Project.start_ym.desc().nulls_last(), Project.id.desc())
+        )
+    )
+
+
+def project_to_dict(p: Project) -> dict:
+    return {
+        "id": p.id,
+        "title": p.title,
+        "company": p.company,
+        "employmentType": p.employment_type,
+        "startYm": p.start_ym,
+        "endYm": p.end_ym,
+        "periodConfidence": p.period_confidence,
+        "role": p.role,
+        "teamSize": p.team_size,
+        "confidence": p.confidence,
+        "tasks": [
+            {"id": t.id, "description": t.description, "phase": t.phase, "ownership": t.ownership,
+             "initiative": t.initiative, "confidence": t.confidence, "source": t.source}
+            for t in p.tasks
+        ],
+        "tools": [
+            {"name": pt.tool.name, "category": pt.tool.category, "depth": pt.depth,
+             "usageDetail": pt.usage_detail, "confidence": pt.confidence, "source": pt.source}
+            for pt in p.tools
+        ],
+        "achievements": [
+            {"id": a.id, "description": a.description, "metricValue": a.metric_value,
+             "isEstimate": a.is_estimate, "confidence": a.confidence}
+            for a in p.achievements
+        ],
+        "episodes": [{"id": e.id, "title": e.title, "confidence": e.confidence} for e in p.episodes],
+    }
+
+
+def confidence_summary(db: Session) -> dict[str, int]:
+    """経歴DB全体の確からしさラベル別の件数（ダッシュボード用）"""
+    counts = {"confirmed": 0, "recalled": 0, "estimated": 0}
+    for model in (Task, ProjectTool, Achievement, Episode):
+        rows = db.execute(select(model.confidence, func.count()).group_by(model.confidence)).all()
+        for conf, n in rows:
+            if conf in counts:
+                counts[conf] += n
+    counts["learned"] = db.scalar(select(func.count()).select_from(Learning)) or 0
+    return counts

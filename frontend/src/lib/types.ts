@@ -1,0 +1,173 @@
+/**
+ * 【TypeScript基本①：型】
+ * ------------------------------------------------------------
+ * APIから届くデータの「形」をここで定義する。
+ * バックエンド（FastAPI）の Pydantic モデルと1対1で対応させる。
+ *   backend/app/schemas.py ⇔ このファイル
+ *
+ * 型を書いておくと…
+ *   - job.scor のような打ち間違いをエディタが即座に赤線で教えてくれる
+ *   - job. と打つだけで、使える項目の候補が出る
+ *   - バックエンドの変更で画面が壊れたら、ビルド時に気づける
+ */
+
+// ── ユニオン型：決まった文字列のどれか1つだけ許す ──────────────
+// "running" | "idle" | "error" 以外を入れるとエラーになる
+export type AgentStatus = "running" | "idle" | "waiting" | "error";
+
+// エージェントの種類（DB設計の①〜⑨に対応）
+export type AgentKind =
+  | "collector" // ① 収集
+  | "parser" // ② 解析
+  | "matcher" // ③ マッチング
+  | "writer" // ④ 書類作成
+  | "fact_checker" // ⑤ 事実確認
+  | "recruiter" // ⑤' 採用担当役
+  | "coach" // ⑥ 面接コーチ
+  | "improver" // ⑦ 改善担当
+  | "interview_prep" // ⑧ 面談準備
+  | "interviewer"; // ⑨ 経歴インタビュー
+
+// ── type でオブジェクトの形を定義 ────────────────────────────
+export type Metric = {
+  label: string;
+  value: string;
+  delta?: string; // ? は「あってもなくてもよい」（オプション）
+  trend?: "up" | "down" | "flat";
+  hint: string;
+};
+
+export type JobPosting = {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  workStyle: string; // 例: "リモート週3"
+  salary: string; // 例: "550〜700万円"
+  score: number; // 0〜100
+  reasons: string[]; // string の配列
+  gaps: string[];
+  tags: string[];
+  status: "new" | "reviewing" | "drafting" | "applied";
+  postedAt: string; // ISO 8601 の日時文字列
+};
+
+export type AgentInfo = {
+  kind: AgentKind;
+  name: string;
+  status: AgentStatus;
+  lastRun: string;
+};
+
+export type ActivityEvent = {
+  id: string;
+  agent: AgentKind;
+  agentName: string;
+  message: string;
+  verdict?: "ok" | "rejected" | "info";
+  at: string;
+};
+
+export type AccuracyPoint = {
+  week: string;
+  accuracy: number;
+  feedbackCount: number;
+};
+
+// ── 画面全体で使うデータをまとめた型 ─────────────────────────
+export type DashboardData = {
+  user: { name: string; targetRole: string };
+  metrics: Metric[];
+  jobs: JobPosting[];
+  agents: AgentInfo[];
+  activity: ActivityEvent[];
+  accuracy: AccuracyPoint[];
+  factDb: { confirmed: number; recalled: number; estimated: number; learned: number };
+};
+
+// ============================================================
+// 経歴インタビュー（フェーズ1）
+// ============================================================
+export type Confidence = "confirmed" | "recalled" | "estimated";
+
+// サーバーから SSE で届くイベント。
+// type の値によって中身の形が変わる「判別可能なユニオン型」。
+// if (ev.type === "choices") と書くと、その中では ev.options が使えるようになる。
+export type InterviewEvent =
+  | { type: "text"; delta: string }
+  | { type: "tool"; name: string }
+  | {
+      type: "saved";
+      kind: "project" | "task" | "tool" | "achievement" | "episode";
+      label: string;
+      confidence: Confidence | null;
+      confidenceLabel: string;
+      projectId: string | null;
+    }
+  | { type: "choices"; question: string; options: string[]; allowMultiple: boolean }
+  | { type: "error"; message: string }
+  | { type: "done" };
+
+// 画面に並べるチャットのメッセージ
+export type SavedFact = Extract<InterviewEvent, { type: "saved" }>;
+export type ChoicesPrompt = Extract<InterviewEvent, { type: "choices" }>;
+
+export type ChatMessage =
+  | { id: string; role: "user"; text: string }
+  | {
+      id: string;
+      role: "assistant";
+      text: string;
+      saved: SavedFact[];
+      choices: ChoicesPrompt | null;
+      activeTool: string | null;
+      error: string | null;
+      streaming: boolean;
+    };
+
+// 右パネルに表示する経歴
+export type FactTask = {
+  id: number;
+  description: string;
+  phase: string | null;
+  ownership: string | null;
+  initiative: string | null;
+  confidence: Confidence;
+  source: string;
+};
+
+export type FactTool = {
+  name: string;
+  category: string | null;
+  depth: string | null;
+  usageDetail: string | null;
+  confidence: Confidence;
+  source: string;
+};
+
+export type FactAchievement = {
+  id: number;
+  description: string;
+  metricValue: string | null;
+  isEstimate: boolean;
+  confidence: Confidence;
+};
+
+export type FactProject = {
+  id: string;
+  title: string;
+  company: string | null;
+  employmentType: string | null;
+  startYm: string | null;
+  endYm: string | null;
+  periodConfidence: Confidence | null;
+  role: string | null;
+  teamSize: number | null;
+  confidence: Confidence;
+  tasks: FactTask[];
+  tools: FactTool[];
+  achievements: FactAchievement[];
+  episodes: { id: number; title: string; confidence: Confidence }[];
+};
+
+export type LlmProvider = "demo" | "anthropic" | "bedrock";

@@ -1,0 +1,89 @@
+"""
+API のレスポンスの形（Pydantic モデル）
+
+frontend/src/lib/types.ts と 1対1 で対応させる。
+JSON のキーは camelCase（TypeScript 側の慣習）、Python 側は snake_case で書けるように
+alias_generator で自動変換している。
+"""
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
+
+
+class CamelModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+AgentStatus = Literal["running", "idle", "waiting", "error"]
+AgentKind = Literal[
+    "collector", "parser", "matcher", "writer", "fact_checker",
+    "recruiter", "coach", "improver", "interview_prep", "interviewer",
+]
+
+
+class Metric(CamelModel):
+    label: str
+    value: str
+    delta: Optional[str] = None
+    trend: Optional[Literal["up", "down", "flat"]] = None
+    hint: str
+
+
+class JobPosting(CamelModel):
+    id: str
+    title: str
+    company: str
+    location: str
+    work_style: str
+    salary: str
+    score: int
+    reasons: list[str]
+    gaps: list[str]
+    tags: list[str]
+    status: Literal["new", "reviewing", "drafting", "applied"]
+    posted_at: str
+
+
+class AgentInfo(CamelModel):
+    kind: AgentKind
+    name: str
+    status: AgentStatus
+    last_run: str
+
+
+class ActivityEvent(CamelModel):
+    id: str
+    agent: AgentKind
+    agent_name: str
+    message: str
+    verdict: Optional[Literal["ok", "rejected", "info"]] = None
+    at: str
+
+
+class AccuracyPoint(CamelModel):
+    week: str
+    accuracy: int
+    feedback_count: int
+
+
+class User(CamelModel):
+    name: str
+    target_role: str
+
+
+class FactDbSummary(CamelModel):
+    confirmed: int
+    recalled: int
+    estimated: int
+    learned: int
+
+
+class DashboardData(CamelModel):
+    user: User
+    metrics: list[Metric]
+    jobs: list[JobPosting]
+    agents: list[AgentInfo]
+    activity: list[ActivityEvent]
+    accuracy: list[AccuracyPoint]
+    fact_db: FactDbSummary

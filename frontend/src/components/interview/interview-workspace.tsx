@@ -1,0 +1,196 @@
+"use client";
+
+/**
+ * 経歴インタビュー画面の本体
+ * ------------------------------------------------------------
+ * 左：エージェントとのチャット / 右：記録された経歴（ファクトDB）
+ *
+ * 状態（state）の流れ
+ *   1. ユーザーが送信 → messages にユーザー発言と「空のAI発言」を追加
+ *   2. SSE でイベントが届くたびに、最後のAI発言を更新（文字・保存・選択肢）
+ *   3. "saved" が届いたら右パネルを取り直して、更新された行を光らせる
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { RotateCcw, FlaskConical, Cpu } from "lucide-react";
+import type { ChatMessage, FactProject, InterviewEvent, LlmProvider } from "@/lib/types";
+import { fetchFactProjects, streamInterview } from "@/lib/client-api";
+import { ChatBubble } from "./chat-message";
+import { ChatInput } from "./chat-input";
+import { FactPanel } from "./fact-panel";
+import { Button } from "@/components/ui/button";
+
+const START = "__start__";
+
+function newId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function newSessionId() {
+  return `s-${Date.now().toString(36)}-${newId()}`;
+}
+
+// AI発言（assistant）だけを取り出す型
+type AssistantMessage = Extract<ChatMessage, { role: "assistant" }>;
+
+// 届いたイベントを、AI発言にどう反映するかを決める関数（純粋関数なのでテストしやすい）
+function applyEvent(msg: AssistantMessage, ev: InterviewEvent): AssistantMessage {
+  switch (ev.type) {
+    case "text":
+      return { ...msg, text: msg.text + ev.delta, activeTool: null };
+    case "tool":
+      return { ...msg, activeTool: ev.name };
+    case "saved":
+      return { ...msg, saved: [...msg.saved, ev], activeTool: null };
+    case "choices":
+      return { ...msg, choices: ev, activeTool: null };
+    case "error":
+      return { ...msg, error: ev.message };
+    case "done":
+      return { ...msg, streaming: false, activeTool: null };
+  }
+}
+
+export function InterviewWorkspace({
+  initialProjects,
+  provider,
+}: {
+  initialProjects: FactProject[];
+  provider: LlmProvider;
+}) {
+  const [sessionId, setSessionId] = useState(newSessionId);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [projects, setProjects] = useState<FactProject[]>(initialProjects);
+  const [highlight, setHighlight] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const started = useRef<string | null>(null);
+
+  const refreshProjects = useCallback(async (keys: string[]) => {
+    try {
+      setProjects(await fetchFactProjects());
+      setHighlight(new Set(keys));
+      setTimeout(() => setHighlight(new Set()), 1800);
+    } catch (e) {
+      console.warn(e);
+    }
+  }, []);
+
+  const send = useCallback(
+    async (text: string) => {
+      setBusy(true);
+      const assistant: AssistantMessage = {
+        id: newId(),
+        role: "assistant",
+        text: "",
+        saved: [],
+        choices: null,
+        activeTool: null,
+        error: null,
+        streaming: true,
+      };
+      setMessages((prev) => [
+        // 選択肢は答えた時点で古くなるので、前のAI発言からは消さずに残す（表示側で無効化）
+        ...prev,
+        ...(text === START ? [] : [{ id: newId(), role: "user" as const, text }]),
+        assistant,
+      ]);
+
+      const savedKeys: string[] = [];
+      const update = (ev: InterviewEvent) => {
+        if (ev.type === "saved") {
+          savedKeys.push(`${ev.kind}:${ev.label}`);
+          if (ev.projectId) savedKeys.push(`project:${ev.projectId}`);
+          void refreshProjects([...savedKeys]);
+        }
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistant.id && m.role === "assistant" ? applyEvent(m, ev) : m)),
+        );
+      };
+
+      try {
+        await streamInterview(sessionId, text, update);
+      } catch (e) {
+        update({ type: "error", message: "サーバーに接続できませんでした。バックエンドが起動しているか確認してください。" });
+        update({ type: "done" });
+        console.error(e);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [sessionId, refreshProjects],
+  );
+
+  // 画面を開いたら、エージェントから話しかけてもらう（開発時の二重実行を防ぐ）
+  useEffect(() => {
+    if (started.current === sessionId) return;
+    started.current = sessionId;
+    void send(START);
+  }, [sessionId, send]);
+
+  // 新しい発言が来たら一番下までスクロール
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages]);
+
+  const restart = () => {
+    setMessages([]);
+    setSessionId(newSessionId());
+  };
+
+  return (
+    <div className="grid h-[calc(100vh-3.5rem)] grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px]">
+      {/* 左：チャット */}
+      <section className="flex min-h-0 flex-col">
+        <div className="flex items-center justify-between border-b border-border px-6 py-3">
+          <div>
+            <h1 className="text-sm font-medium">経歴インタビュー</h1>
+            <p className="text-[11px] text-muted-foreground">⑨ 経歴インタビュー担当が、質問しながら経歴DBを育てます</p>
+          </div>
+          <div className="flex items-center gap-2">
+            {provider === "demo" ? (
+              <span className="inline-flex items-center gap-1 rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-[11px] text-warning">
+                <FlaskConical className="size-3" />
+                デモモード
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-md border border-success/30 bg-success/10 px-2 py-1 text-[11px] text-success">
+                <Cpu className="size-3" />
+                {provider === "bedrock" ? "Bedrock" : "Claude API"}
+              </span>
+            )}
+            <Button size="sm" variant="ghost" onClick={restart} disabled={busy}>
+              <RotateCcw />
+              新しいセッション
+            </Button>
+          </div>
+        </div>
+
+        <div ref={scrollRef} className="flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-3xl space-y-6 px-6 py-8">
+            {messages.map((m, i) => (
+              <ChatBubble
+                key={m.id}
+                message={m}
+                isLast={i === messages.length - 1}
+                busy={busy}
+                onAnswer={send}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="mx-auto w-full max-w-3xl px-6 pb-6">
+          <ChatInput disabled={busy} onSend={send} />
+          <p className="mt-2 text-center text-[11px] text-muted-foreground/70">
+            覚えていないことは「覚えていない」で大丈夫です。推測で埋めることはしません。
+          </p>
+        </div>
+      </section>
+
+      {/* 右：ファクトDB */}
+      <aside className="hidden min-h-0 border-l border-border bg-black/20 xl:block">
+        <FactPanel projects={projects} highlight={highlight} />
+      </aside>
+    </div>
+  );
+}
