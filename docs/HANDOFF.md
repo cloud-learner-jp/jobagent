@@ -3,7 +3,7 @@
 claude.ai のチャットで設計・実装してきた内容を、Claude Code に引き継ぐためのメモ。
 **Claude Code はこのファイルの「次のタスク」を上から順に進める。** 終わったら更新すること。
 
-最終更新：2026-11-27（タスク3.5-2 インタビューの「1回に1問」「選択肢はボタンで」を調整）
+最終更新：2026-11-27（タスク3.5-3 インタビューの会話を再起動・再読み込み後も続きから）
 
 ---
 
@@ -176,7 +176,13 @@ claude.ai のチャットで設計・実装してきた内容を、Claude Code �
    - `offer_choices` に `purpose` を追加：`recall`（思い出すヒント→想起）／`select`（雇用形態・ownership など→確定）。
      `recall` は最後に「覚えていない」をツール側でも必ず付ける。幅のある選択肢（4〜6人）は概数として記録
    - 架空の経歴・使い捨てDBで本物の Claude と5ターン会話して確認（毎回1問、箇条書きなし、ラベルも正しい）
-3. 必要なら Strands の SessionManager（ファイル保存）で会話履歴を再起動後も残す
+3. ~~Strands の SessionManager（ファイル保存）で会話履歴を再起動後も残す~~ ✅ 完了（PR: feature/interview-session-persist）
+   - `FileSessionManager` で1発言ごとに `backend/data/sessions/`（`INTERVIEW_SESSION_DIR`）へ保存。`.gitignore` 済み（本物の経歴が入る）
+   - `GET /api/interview/sessions/{id}/messages`：保存した履歴を画面の発言の形で返す（`runner.history_to_chat`。ツール結果は保存チップ・選択肢に戻す）
+   - 画面：会話の ID を localStorage（`jobagent.interviewSession`）に覚え、開いたときに履歴があれば続きから表示（あいさつは送らない）。
+     「新しいセッション」で新しい ID。デモモードは保存しない（毎回最初から）
+   - 会話の ID はファイル名に使うので、英数字と `-` `_` だけ許す（API で検査）
+   - 確認：本物の Claude で、再起動前に話した趣味（DB に保存しない話）を、再起動後に答えられた。ブラウザの再読み込みでも続きが出る
 4. 確からしさが上がったときに、何をきっかけに上がったかを `interview_log` に残す
 5. 項目ごと（人数・期間など）の確からしさを汎用的に持てる仕組みを検討する（例：項目名・ラベル・情報源を持つ別テーブル）。
    方針を決めてから実装する。4 と合わせて設計すると良い

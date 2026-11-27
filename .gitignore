@@ -20,3 +20,6 @@ next-env.d.ts
 
 # OS
 .DS_Store
+
+# インタビューの会話の保存先（本物の経歴が入る）
+backend/data/
