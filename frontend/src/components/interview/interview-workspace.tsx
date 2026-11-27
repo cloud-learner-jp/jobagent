@@ -225,7 +225,8 @@ export function InterviewWorkspace({
         </div>
 
         <div className="mx-auto w-full max-w-3xl px-6 pb-6">
-          <ChatInput disabled={busy} onSend={send} />
+          {/* マイクを使い始めたら読み上げを止める（エージェントの声を拾わないように） */}
+          <ChatInput disabled={busy} onSend={send} onListenStart={speech.cancel} />
           <p className="mt-2 text-center text-[11px] text-muted-foreground/70">
             覚えていないことは「覚えていない」で大丈夫です。推測で埋めることはしません。
           </p>
