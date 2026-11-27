@@ -26,7 +26,10 @@ def _err(e: Exception) -> str:
     return json.dumps({"error": str(e)}, ensure_ascii=False)
 
 
-def _saved(kind: str, label: str, confidence: Optional[str], project_id: Optional[str]) -> dict:
+def _saved(
+    kind: str, label: str, confidence: Optional[str], project_id: Optional[str],
+    initiative: Optional[str] = None,
+) -> dict:
     return {
         "type": "saved",
         "kind": kind,
@@ -34,6 +37,8 @@ def _saved(kind: str, label: str, confidence: Optional[str], project_id: Optiona
         "confidence": confidence,
         "confidenceLabel": CONF_LABEL.get(confidence or "", ""),
         "projectId": project_id,
+        # 作業の自主性（自主提案 / 指示 / 不明）。画面のアバターの反応（劇画テーマのフキダシ）に使う
+        "initiative": initiative,
     }
 
 
@@ -138,7 +143,7 @@ def build_tools(session_id: str) -> list:
                     confidence=confidence, source=source,
                 )
                 return _ok({"task_id": t.id},
-                           _saved("task", t.description, t.confidence, project_id))
+                           _saved("task", t.description, t.confidence, project_id, t.initiative))
         except FactDbError as e:
             return _err(e)
 
@@ -169,7 +174,8 @@ def build_tools(session_id: str) -> list:
                 )
                 detail = " / ".join(x for x in [t.ownership, t.initiative] if x)
                 return _ok({"task_id": t.id},
-                           _saved("task", f"{t.description}（{detail}）", t.confidence, t.project_id))
+                           _saved("task", f"{t.description}（{detail}）", t.confidence, t.project_id,
+                                  t.initiative))
         except FactDbError as e:
             return _err(e)
 
