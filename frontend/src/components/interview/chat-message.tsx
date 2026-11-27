@@ -117,7 +117,13 @@ export function ChatBubble({
 
         {/* 選択肢は最新のメッセージにだけ出す（古い質問には答えられないように） */}
         {message.choices && isLast && (
-          <ChoiceChips prompt={message.choices} disabled={busy} onSubmit={onAnswer} />
+          <ChoiceChips
+            prompt={message.choices}
+            disabled={busy}
+            onSubmit={onAnswer}
+            // 本文に質問が書かれていなければ、ボタンの上に質問を出す（何を聞かれたか分かるように）
+            showQuestion={!message.text.includes(message.choices.question.trim())}
+          />
         )}
         {message.choices && !isLast && (
           <p className={cn("text-[11px] text-muted-foreground")}>選択肢：{message.choices.options.join(" / ")}</p>

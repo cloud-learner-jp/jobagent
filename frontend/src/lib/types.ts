@@ -177,7 +177,8 @@ export type InterviewEvent =
       // 作業の自主性（自主提案 / 指示 / 不明）。作業以外の保存では null
       initiative?: string | null;
     }
-  | { type: "choices"; question: string; options: string[]; allowMultiple: boolean }
+  // purpose：recall＝思い出すヒント（選ぶと「想起」）／select＝答えの種類が決まった質問（選ぶと「確定」）
+  | { type: "choices"; question: string; options: string[]; allowMultiple: boolean; purpose?: "recall" | "select" }
   // 応答が出力上限で切れたので、サーバーが自動で続きを生成している（エラーではない）
   | { type: "continuing"; attempt: number; maxAttempts: number }
   | { type: "error"; message: string }
