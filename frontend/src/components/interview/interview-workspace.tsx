@@ -26,6 +26,7 @@ import { useAvatarReactions } from "@/components/avatar/use-avatar-reactions";
 import { useTheme } from "@/components/theme/theme-provider";
 import { useVoice } from "@/components/voice/voice-provider";
 import { useSpeechStream } from "@/components/voice/use-speech-stream";
+import { isLikelyEcho } from "@/lib/speech/echo";
 
 const START = "__start__";
 
@@ -99,6 +100,9 @@ export function InterviewWorkspace({
       console.warn(e);
     }
   }, []);
+
+  // 会話モードの割り込み：マイクが拾った声が、いま読み上げている文章（エージェント自身の声）か
+  const isEcho = useCallback((heard: string) => isLikelyEcho(heard, speech.spokenText()), [speech]);
 
   const send = useCallback(
     async (text: string) => {
@@ -237,6 +241,9 @@ export function InterviewWorkspace({
             onSend={send}
             onListenStart={speech.cancel}
             agentIdle={!busy && !voiceActive}
+            agentSpeaking={voiceActive}
+            isEcho={isEcho}
+            onBargeIn={speech.cancel}
           />
           <p className="mt-2 text-center text-[11px] text-muted-foreground/70">
             覚えていないことは「覚えていない」で大丈夫です。推測で埋めることはしません。
