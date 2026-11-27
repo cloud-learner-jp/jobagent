@@ -74,15 +74,31 @@ export type AccuracyPoint = {
   feedbackCount: number;
 };
 
+// インタビューの進み具合（ダッシュボードの入口カード用）。backend の InterviewProgress と対応
+export type InterviewProgress = {
+  completeness: number; // 経歴DBの充実度 0〜100
+  filledItems: number;
+  totalItems: number;
+  nextQuestion: string; // 次に聞きたいことの予告
+  nextTopic: string; // 例: "チーム人数"
+  projectId: string | null;
+};
+
+// profile テーブルの名前。未登録なら null
+// 【TypeScript基本①】string | null は「文字列か、値なし（null）のどちらか」。
+// null かもしれない値は、使う前に if (name) などで確かめないとビルドで怒られる
+export type Profile = { name: string | null };
+
 // ── 画面全体で使うデータをまとめた型 ─────────────────────────
 export type DashboardData = {
-  user: { name: string; targetRole: string };
+  user: { name: string | null; targetRole: string };
   metrics: Metric[];
   jobs: JobPosting[];
   agents: AgentInfo[];
   activity: ActivityEvent[];
   accuracy: AccuracyPoint[];
   factDb: { confirmed: number; recalled: number; estimated: number; learned: number };
+  interview: InterviewProgress;
 };
 
 // ============================================================

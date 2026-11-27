@@ -68,8 +68,21 @@ class AccuracyPoint(CamelModel):
 
 
 class User(CamelModel):
-    name: str
+    name: Optional[str] = None   # profile テーブルの名前。未登録なら None（画面では名前を省く）
     target_role: str
+
+
+class Profile(CamelModel):
+    name: Optional[str] = None
+
+
+class InterviewProgress(CamelModel):
+    completeness: int           # 経歴DBの充実度 0〜100
+    filled_items: int
+    total_items: int
+    next_question: str          # 次に聞きたいことの予告
+    next_topic: str             # 例: チーム人数
+    project_id: Optional[str] = None
 
 
 class FactDbSummary(CamelModel):
@@ -87,3 +100,4 @@ class DashboardData(CamelModel):
     activity: list[ActivityEvent]
     accuracy: list[AccuracyPoint]
     fact_db: FactDbSummary
+    interview: InterviewProgress
