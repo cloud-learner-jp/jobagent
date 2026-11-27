@@ -151,7 +151,7 @@ export function InterviewWorkspace({
       <section className="flex min-h-0 flex-col">
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-6">
           <div className="min-w-0">
-            <h1 className="font-display text-base tracking-wide">経歴インタビュー</h1>
+            <h1 className="font-display text-base font-bold tracking-wide">経歴インタビュー</h1>
             <p className="hidden text-[11px] text-muted-foreground sm:block">⑨ 経歴インタビュー担当が、質問しながら経歴DBを育てます</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">

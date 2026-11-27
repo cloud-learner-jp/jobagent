@@ -7,7 +7,7 @@ export function UserAvatar({ name }: { name: string | null }) {
 
   return (
     <div className="avatar-ring grid size-9 shrink-0 place-items-center rounded-full p-[2px]" title={name ?? undefined}>
-      <div className="grid size-full place-items-center rounded-full bg-background font-display text-[11px] tracking-wider">
+      <div className="grid size-full place-items-center rounded-full bg-background font-display text-[11px] font-bold tracking-wider">
         {initials ?? <UserRound className="size-4 text-muted-foreground" aria-label="ユーザー" />}
       </div>
     </div>

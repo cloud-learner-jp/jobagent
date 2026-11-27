@@ -10,7 +10,7 @@ export function Brand({ className, compact = false }: { className?: string; comp
         <Sparkles className="size-4" />
       </div>
       <div>
-        <p className="font-display text-sm tracking-wide">Job Agent</p>
+        <p className="font-display text-sm font-bold tracking-wide">Job Agent</p>
         {!compact && <p className="text-[11px] text-muted-foreground">multi-agent career OS</p>}
       </div>
     </Link>

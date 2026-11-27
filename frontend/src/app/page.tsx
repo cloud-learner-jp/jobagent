@@ -47,7 +47,7 @@ export default async function DashboardPage() {
           <section className="flex flex-wrap items-end justify-between gap-3">
             <div className="min-w-0">
               <Greeting name={data.user.name} />
-              <h1 className="mt-1.5 font-display text-2xl leading-tight tracking-wide sm:text-3xl">
+              <h1 className="mt-1 font-display text-2xl font-bold leading-tight tracking-wide [word-break:auto-phrase] sm:text-3xl">
                 今日は{" "}
                 <span className="bg-gradient-to-r from-primary to-cyan bg-clip-text text-transparent drop-shadow-[0_0_18px_var(--primary)]">
                   <CountUp value={`${data.jobs.length}件`} />
