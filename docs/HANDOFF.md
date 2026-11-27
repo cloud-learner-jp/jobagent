@@ -266,6 +266,20 @@ claude.ai のチャットで設計・実装してきた内容を、Claude Code �
   シンプルテーマでは同じ場面で普通の通知を出す
 - 仮の絵の劇画キャラは、今回の依頼どおり「ハードボイルドな調査員」。上の表の⑨は「聞き込み刑事」なので、本番の絵ではどちらにするか決める
 
+### 音声の読み上げ（実装済み。PR: feature/voice-output）
+- 右上の「音声あり／なし」（`voice-toggle.tsx`）。localStorage の `jobagent.voice`（"on" / "off"）。**既定は「なし」**
+- オンにした瞬間に「音声をオンにしました」と話す。クリック直後なので、ブラウザの自動再生の制限が解ける
+  - 「あり」のままページを開き直した直後は、ブラウザによっては1回画面を操作するまで声が出ない（エラーにはならず、黙るだけ）
+- エンジンは差し替え式：`lib/speech/engine.ts` の `SpeechEngine`。今はブラウザ版（`browser-engine.ts`、Web Speech API）
+  - **Polly にするとき**：バックエンドに `/api/tts`（Polly の SynthesizeSpeech → mp3）を作り、同じ形の `PollyEngine` を作って
+    `getSpeechEngine()` で返すものを変える。声は `voice-profiles.ts` の `pollyVoiceId`（シンプル Kazuha / 劇画 Takumi）。認証は IAM ロールでバックエンドだけが持つ
+- 声の設定：`voice-profiles.ts`。シンプル＝高め（pitch 1.25・速さ 1.05）、劇画＝低く・ゆっくり（pitch 0.55・速さ 0.82）。
+  声は名前の候補から選ぶ（Edge なら七海／圭太の自然な声。ネット接続が必要）。見つからなければ端末の日本語の声
+- 流れてくる文章を「。！？改行」で区切って1文ずつ読む（`use-speech-stream.ts`、`lib/speech/text.ts`）。Markdown の記号と URL は読まない
+- 音声ありのときは、口パクを文字の到着ではなく「声が出ている間」に合わせる（`useAvatarReactions({ voiceDriven })` の `setSpeaking`）
+- ユーザーが答えた・新しいセッション・音声なしに切り替え・別ページへ移動、のときは読み上げを止める
+- 確認は `speechSynthesis` を記録だけする偽物に差し替えて行った（音は出していない）。実際の声の聞こえ方は人の耳で確認が必要
+
 ---
 
 ## 6. 参考：ファクトDB の主なテーブル
