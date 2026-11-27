@@ -99,14 +99,18 @@ def build_tools(session_id: str) -> list:
                     period_confidence=period_confidence, role=role,
                     team_size=team_size or None,
                     team_size_is_estimate=team_size_is_estimate if team_size else None,
-                    summary=summary, confidence=confidence, source=source,
+                    summary=summary, confidence=confidence, source=source, session_id=session_id,
                 )
                 result: dict = {"project_id": p.id}
                 if project_id and confidence and confidence != p.confidence:
                     # ラベルを据え置いたことを LLM に伝え、「想起で保存しました」などと誤って言わせない
+                    labels = factdb.project_to_dict(p)["fieldLabels"]
+                    detail = "、".join(
+                        f"{k}: {v['confidence']}{'（概数）' if v['approximate'] else ''}" for k, v in labels.items()
+                    ) or "なし"
                     result["note"] = (
-                        f"プロジェクト全体の確からしさは {p.confidence} のまま据え置きました。"
-                        f"期間の確からしさ: {p.period_confidence}、人数が概数: {p.team_size_is_estimate}"
+                        f"プロジェクト全体の確からしさは {p.confidence} のまま据え置き、"
+                        f"今回の項目に個別のラベルを付けました。項目ごとのラベル: {detail}"
                     )
                 return _ok(result, _saved("project", f"{p.id} {p.title}", p.confidence, p.id))
         except FactDbError as e:
@@ -170,7 +174,7 @@ def build_tools(session_id: str) -> list:
             with SessionLocal() as db:
                 t = factdb.update_task(
                     db, task_id=task_id, ownership=ownership, initiative=initiative,
-                    phase=phase, frequency=frequency, confidence=confidence,
+                    phase=phase, frequency=frequency, confidence=confidence, session_id=session_id,
                 )
                 detail = " / ".join(x for x in [t.ownership, t.initiative] if x)
                 return _ok({"task_id": t.id},
@@ -205,6 +209,7 @@ def build_tools(session_id: str) -> list:
                 pt = factdb.add_tool_usage(
                     db, project_id=project_id, tool_name=tool_name, category=category,
                     usage_detail=usage_detail, depth=depth, confidence=confidence, source=source,
+                    session_id=session_id,
                 )
                 return _ok({"tool": tool_name}, _saved("tool", tool_name, pt.confidence, project_id))
         except FactDbError as e:

@@ -49,6 +49,11 @@ TOOL_CATEGORY = (
 )
 EVIDENCE_TYPE = ("スキルシート", "職務経歴書", "メール", "資格", "研修記録", "その他")
 EXPRESSION_LEVEL = ("事実", "解釈", "誇張")
+# 項目ごとのラベル・ラベル変更の記録で使う「事実の種類」
+FACT_ENTITY = ("project", "task", "project_tool", "achievement", "episode")
+# ラベルが変わったきっかけ
+#   document=資料・文書 / user_statement=本人の言葉 / choice=AIの選択肢から選んだ / manual=手動修正 / system=その他
+LABEL_TRIGGER = ("document", "user_statement", "choice", "manual", "system")
 VERDICT = ("OK", "要修正", "削除")
 
 
@@ -99,11 +104,13 @@ class Project(TimestampMixin, Base):
     employment_type: Mapped[Optional[str]] = mapped_column(String(20))
     start_ym: Mapped[Optional[str]] = mapped_column(String(7))             # 'YYYY-MM'
     end_ym: Mapped[Optional[str]] = mapped_column(String(7))               # NULL = 現在
+    # 【使わない】期間・人数のあいまいさは field_labels（項目ごとのラベル）に移した。
+    # 既存の DB のために列は残すが、読み書きしない（起動時に1回だけ field_labels へ移す）
     period_confidence: Mapped[str] = mapped_column(String(20), default="confirmed")
     title: Mapped[str] = mapped_column(String(200))
     role: Mapped[Optional[str]] = mapped_column(String(200))
     team_size: Mapped[Optional[int]] = mapped_column(Integer)
-    team_size_is_estimate: Mapped[bool] = mapped_column(Boolean, default=False)
+    team_size_is_estimate: Mapped[bool] = mapped_column(Boolean, default=False)  # 【使わない】上と同じ
     summary: Mapped[Optional[str]] = mapped_column(Text)
     confidence: Mapped[str] = mapped_column(String(20), default="confirmed")
     source: Mapped[str] = mapped_column(String(20), default="memory")
@@ -260,6 +267,70 @@ class InterviewLog(Base):
     user_answer: Mapped[Optional[str]] = mapped_column(Text)
     resulting_confidence: Mapped[Optional[str]] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ------------------------------------------------------------
+# 9-2. 項目ごとの確からしさ（全体のラベルと違う項目だけを持つ）
+#   例：プロジェクト P001 は全体として「確定」だが、期間（period）だけ「推定」、人数（team_size）は概数
+#   書類作成側は「その項目のラベル（無ければ全体のラベル）」で使ってよいかを判断する
+# ------------------------------------------------------------
+class FieldLabel(Base):
+    __tablename__ = "field_labels"
+    __table_args__ = (
+        UniqueConstraint("entity_type", "entity_id", "field", name="uq_field_label"),
+        _in("entity_type", FACT_ENTITY, "ck_fl_entity"),
+        _in("confidence", CONFIDENCE, "ck_fl_conf"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    entity_type: Mapped[str] = mapped_column(String(20))
+    entity_id: Mapped[str] = mapped_column(String(40))        # P001 / 12 / P001:3（project_tool）
+    field: Mapped[str] = mapped_column(String(50))            # period / team_size / role など
+    confidence: Mapped[str] = mapped_column(String(20))
+    source: Mapped[Optional[str]] = mapped_column(String(20))
+    approximate: Mapped[bool] = mapped_column(Boolean, default=False)  # 概数（書類では「約」を付ける）
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+# ------------------------------------------------------------
+# 9-3. ラベル変更の記録（何がきっかけで確からしさが変わったか）
+#   field が NULL なら、その事実全体のラベルの変更
+# ------------------------------------------------------------
+class LabelChange(Base):
+    __tablename__ = "label_changes"
+    __table_args__ = (
+        _in("entity_type", FACT_ENTITY, "ck_lc_entity"),
+        _in("trigger", LABEL_TRIGGER, "ck_lc_trigger"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    entity_type: Mapped[str] = mapped_column(String(20))
+    entity_id: Mapped[str] = mapped_column(String(40), index=True)
+    field: Mapped[Optional[str]] = mapped_column(String(50))
+    old_confidence: Mapped[Optional[str]] = mapped_column(String(20))
+    new_confidence: Mapped[Optional[str]] = mapped_column(String(20))
+    old_source: Mapped[Optional[str]] = mapped_column(String(20))
+    new_source: Mapped[Optional[str]] = mapped_column(String(20))
+    old_approximate: Mapped[Optional[bool]] = mapped_column(Boolean)
+    new_approximate: Mapped[Optional[bool]] = mapped_column(Boolean)
+    trigger: Mapped[str] = mapped_column(String(20))
+    # きっかけになった本人の回答（インタビュー中なら、直前に答えた質問の履歴）
+    interview_log_id: Mapped[Optional[int]] = mapped_column(ForeignKey("interview_log.id", ondelete="SET NULL"))
+    session_id: Mapped[Optional[str]] = mapped_column(String(64))
+    note: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ------------------------------------------------------------
+# 9-4. アプリの設定・データ移行の済み印など（key / value）
+# ------------------------------------------------------------
+class AppMeta(Base):
+    __tablename__ = "app_meta"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[Optional[str]] = mapped_column(Text)
 
 
 # ------------------------------------------------------------

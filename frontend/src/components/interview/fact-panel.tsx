@@ -88,7 +88,13 @@ export function FactPanel({ projects, highlight }: { projects: FactProject[]; hi
             </div>
 
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-              {p.employmentType && <Badge>{p.employmentType}</Badge>}
+              {p.employmentType && (
+                <span className="inline-flex items-center gap-1">
+                  <Badge>{p.employmentType}</Badge>
+                  {/* 項目ごとのラベルがあるときだけ（全体と違うときだけ）出す */}
+                  {p.fieldLabels.employmentType && <ConfidenceBadge value={p.fieldLabels.employmentType.confidence} compact />}
+                </span>
+              )}
               {p.startYm && (
                 <span className="inline-flex items-center gap-1">
                   <CalendarRange className="size-3" />
@@ -99,7 +105,10 @@ export function FactPanel({ projects, highlight }: { projects: FactProject[]; hi
               {p.teamSize && (
                 <span className="inline-flex items-center gap-1">
                   <Users className="size-3" />
-                  {p.teamSize}名
+                  {p.fieldLabels.teamSize?.approximate ? `約${p.teamSize}名` : `${p.teamSize}名`}
+                  {p.fieldLabels.teamSize && p.fieldLabels.teamSize.confidence !== p.confidence && (
+                    <ConfidenceBadge value={p.fieldLabels.teamSize.confidence} compact />
+                  )}
                 </span>
               )}
             </div>
