@@ -7,6 +7,11 @@
  *   mic.available       … マイクボタンを出してよいか（対応ブラウザ かつ 音声あり）
  *   mic.toggle()        … 聞き取りを始める／止める（ふつうの音声入力）
  *   mic.start({ auto }) … auto=true は会話モード：黙ったら自動で止めて onAutoSend を呼ぶ
+ *   mic.start({ auto, standby }) … 会話モードで、エージェントが話している最中から聞いておく（割り込み待ち）。
+ *                         拾った声が standby.isEcho（エージェント自身の声）なら無視し、そうでなければ
+ *                         standby.onBargeIn（読み上げを止める）を呼んで、ふつうの聞き取りに切り替わる
+ *   mic.standby         … 割り込み待ちの最中か
+ *   mic.release()       … 割り込み待ちをやめて、ふつうの聞き取りにする（エージェントが話し終えたとき）
  *   mic.abort()         … すぐ止める（送らない）
  *   mic.listening / mic.speaking … 聞き取り中か / 声を拾っている最中か（波形を動かす）
  *
@@ -31,8 +36,24 @@ type Options = {
   onAutoEmpty?: () => void;
 };
 
+// 割り込み待ちの設定
+export type Standby = {
+  /** 拾った文が、エージェント自身の読み上げの声か */
+  isEcho: (heard: string) => boolean;
+  /** ユーザーが話し始めた（読み上げを止める） */
+  onBargeIn: () => void;
+};
+
 // 1回の聞き取りの状態。止めた後に届く古い通知と混ざらないよう、聞き取りごとに作り直す
-type Session = { recognizer: Recognizer; auto: boolean; heard: boolean; cancelled: boolean; text: string };
+type Session = {
+  recognizer: Recognizer;
+  auto: boolean;
+  heard: boolean;
+  cancelled: boolean;
+  text: string;
+  standby: Standby | null; // 割り込み待ち中なら設定がある。割り込んだら null にする
+  skip: number; // 聞き取った文字のうち、エージェントの声と判断して捨てた先頭の文字数
+};
 
 export function useVoiceInput({ getText, setText, onListenStart, onAutoSend, onAutoEmpty }: Options) {
   const { enabled } = useVoice();
@@ -40,6 +61,7 @@ export function useVoiceInput({ getText, setText, onListenStart, onAutoSend, onA
   const [listening, setListening] = useState(false);
   const [auto, setAuto] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [standby, setStandby] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const session = useRef<Session | null>(null);
   const silenceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -61,20 +83,39 @@ export function useVoiceInput({ getText, setText, onListenStart, onAutoSend, onA
     session.current = null;
     setListening(false);
     setSpeaking(false);
+    setStandby(false);
   }, []);
 
-  const start = useCallback(({ auto = false }: { auto?: boolean } = {}) => {
+  const start = useCallback(({ auto = false, standby: wait }: { auto?: boolean; standby?: Standby } = {}) => {
     if (session.current) return;
     setError(null);
-    handlers.current.onListenStart?.();
+    // 割り込み待ちのときは、まだ読み上げを止めない（ユーザーが話し始めたら止める）
+    if (!wait) handlers.current.onListenStart?.();
     // 始めたときの入力欄の文。日本語は区切りの空白がいらないので、そのままつなげる
     const base = handlers.current.getText();
-    const s: Session = { recognizer: { stop: () => {}, abort: () => {} }, auto, heard: false, cancelled: false, text: base };
+    const s: Session = {
+      recognizer: { stop: () => {}, abort: () => {} },
+      auto, heard: false, cancelled: false, text: base, standby: wait ?? null, skip: 0,
+    };
 
     const r = startRecognition({
       onText: (finalText, interim) => {
         if (s.cancelled) return;
-        s.text = base + finalText + interim;
+        if (s.standby) {
+          // 割り込み待ち：エージェントの声なら捨てる（確定した分は、次から見ないように先頭を飛ばす）
+          const fresh = (finalText + interim).slice(s.skip);
+          if (s.standby.isEcho(fresh)) {
+            if (finalText.length > s.skip && s.standby.isEcho(finalText.slice(s.skip))) s.skip = finalText.length;
+            return;
+          }
+          // ユーザーが話し始めた → 読み上げを止めて、ふつうの聞き取りに切り替える
+          const bargeIn = s.standby.onBargeIn;
+          s.standby = null;
+          setStandby(false);
+          setSpeaking(true); // 声を拾っている最中なので、波形を動かす（声がやめば onVoiceActivity で止まる）
+          bargeIn();
+        }
+        s.text = base + (finalText + interim).slice(s.skip);
         handlers.current.setText(s.text);
         if (finalText || interim) s.heard = true;
         // 会話モード：文字が届くたびに無音のタイマーを延ばす。止まったら「話し終えた」
@@ -84,7 +125,8 @@ export function useVoiceInput({ getText, setText, onListenStart, onAutoSend, onA
         }
       },
       onVoiceActivity: (v) => {
-        if (!s.cancelled) setSpeaking(v);
+        // 割り込み待ちの間は、エージェントの声でも反応するので、波形は動かさない
+        if (!s.cancelled && !s.standby) setSpeaking(v);
       },
       onEnd: () => {
         clearTimeout(silenceTimer.current);
@@ -92,8 +134,10 @@ export function useVoiceInput({ getText, setText, onListenStart, onAutoSend, onA
           session.current = null;
           setListening(false);
           setSpeaking(false);
+          setStandby(false);
         }
-        if (s.cancelled || !s.auto) return;
+        // 割り込み待ちのまま終わった（ブラウザが止めた）なら何もしない。必要なら呼び出し側が始め直す
+        if (s.cancelled || !s.auto || s.standby) return;
         // stop() で確定した最後の文字まで含めて送る（入力欄の表示を待たず、聞き取った文そのものを使う）
         const text = s.text.trim();
         if (s.heard && text) handlers.current.onAutoSend?.(text);
@@ -111,6 +155,14 @@ export function useVoiceInput({ getText, setText, onListenStart, onAutoSend, onA
     session.current = s;
     setAuto(auto);
     setListening(true);
+    setStandby(!!wait);
+  }, []);
+
+  const release = useCallback(() => {
+    const s = session.current;
+    if (!s || !s.standby) return;
+    s.standby = null;
+    setStandby(false);
   }, []);
 
   const toggle = useCallback(() => {
@@ -129,5 +181,5 @@ export function useVoiceInput({ getText, setText, onListenStart, onAutoSend, onA
   // 画面を離れたら止める
   useEffect(() => abort, [abort]);
 
-  return { available, listening, auto, speaking, error, start, toggle, abort };
+  return { available, listening, auto, speaking, standby, error, start, toggle, abort, release };
 }

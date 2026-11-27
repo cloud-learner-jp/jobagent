@@ -18,19 +18,29 @@ type Props = {
   onListenStart?: () => void;
   /** エージェントの応答も読み上げも終わったか（会話モードで、聞き取りを始めてよいか） */
   agentIdle?: boolean;
+  /** エージェントが読み上げ中か（会話モードで、割り込み待ちの聞き取りをする） */
+  agentSpeaking?: boolean;
+  /** 割り込み：拾った声がエージェント自身の読み上げか */
+  isEcho?: (heard: string) => boolean;
+  /** 割り込み：ユーザーが話し始めた（読み上げを止める） */
+  onBargeIn?: () => void;
 };
 
-export function ChatInput({ disabled, onSend, onListenStart, agentIdle = true }: Props) {
+export function ChatInput({ disabled, onSend, onListenStart, agentIdle = true, agentSpeaking = false, isEcho, onBargeIn }: Props) {
   const [text, setText] = useState("");
   // 会話モード：エージェントが話し終えたら自動で聞き取り、黙ったら自動で送る（ChatGPT の音声会話のような形）
   const [conversation, setConversation] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const silentTurns = useRef(0);
+  // 会話モードで、応答が届いている途中に話し終えたら、応答が終わってから送る（応答が重ならないように）
+  const [pendingSend, setPendingSend] = useState(false);
 
   // 音声入力のフックから「今の入力欄の文」を読めるように ref にも入れておく
   const textRef = useRef(text);
   textRef.current = text;
   const getText = useCallback(() => textRef.current, []);
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
 
   const mic = useVoiceInput({
     getText,
@@ -38,6 +48,11 @@ export function ChatInput({ disabled, onSend, onListenStart, agentIdle = true }:
     onListenStart,
     onAutoSend: (t) => {
       silentTurns.current = 0;
+      if (disabledRef.current) {
+        setText(t);
+        setPendingSend(true);
+        return;
+      }
       onSend(t);
       setText("");
     },
@@ -63,6 +78,36 @@ export function ChatInput({ disabled, onSend, onListenStart, agentIdle = true }:
     return () => clearTimeout(t);
   }, [canAutoListen, startListening]);
 
+  // 会話モードの割り込み：エージェントが読み上げている最中から聞いておく。
+  // ユーザーが話し始めたら（エージェントの声でなければ）読み上げを止めて、そのまま聞き取る
+  const canStandby =
+    conversationOn && agentSpeaking && !!isEcho && !!onBargeIn && !mic.listening && !mic.error && !text.trim();
+  useEffect(() => {
+    if (!canStandby || !isEcho || !onBargeIn) return;
+    const t = setTimeout(() => startListening({ auto: true, standby: { isEcho, onBargeIn } }), 300);
+    return () => clearTimeout(t);
+  }, [canStandby, isEcho, onBargeIn, startListening]);
+
+  // エージェントが話し終えたら、割り込み待ちをふつうの聞き取りに切り替える。
+  // 少し待つのは、読み上げの最後の声が遅れてマイクに入ることがあるため（それを本人の声と間違えないように）
+  const releaseStandby = mic.release;
+  useEffect(() => {
+    if (!mic.standby || agentSpeaking) return;
+    const t = setTimeout(releaseStandby, 700);
+    return () => clearTimeout(t);
+  }, [mic.standby, agentSpeaking, releaseStandby]);
+
+  // 応答が終わったら、待たせていた発言を送る
+  useEffect(() => {
+    if (!pendingSend || disabled) return;
+    setPendingSend(false);
+    const t = textRef.current.trim();
+    if (t) {
+      onSend(t);
+      setText("");
+    }
+  }, [pendingSend, disabled, onSend]);
+
   // マイクのエラー（許可されていない等）が出たら、会話モードは止める（何度も始め直さないように）
   useEffect(() => {
     if (mic.error) setConversation(false);
@@ -71,6 +116,7 @@ export function ChatInput({ disabled, onSend, onListenStart, agentIdle = true }:
   const toggleConversation = () => {
     if (conversationOn) {
       setConversation(false);
+      setPendingSend(false);
       if (mic.auto) mic.abort();
     } else {
       silentTurns.current = 0;
@@ -84,7 +130,11 @@ export function ChatInput({ disabled, onSend, onListenStart, agentIdle = true }:
   const onMicClick = () => {
     // 聞き取り中なら止める（会話モードなら、そのまま送信）。
     // 止まっているときは聞き取りを始める。エージェントが話している途中なら、それを止めて話せる
-    if (mic.listening) mic.toggle();
+    if (mic.standby) {
+      // 割り込み待ちの最中に押した＝今すぐ話したい。読み上げを止めて、ふつうの聞き取りに切り替える
+      mic.abort();
+      mic.start({ auto: true });
+    } else if (mic.listening) mic.toggle();
     else mic.start({ auto: conversationOn });
   };
 
@@ -92,6 +142,7 @@ export function ChatInput({ disabled, onSend, onListenStart, agentIdle = true }:
     const t = text.trim();
     if (!t || disabled) return;
     mic.abort(); // 聞き取り中に送ったら、聞き取りは止める（送った後に文字が入らないように）
+    setPendingSend(false);
     onSend(t);
     setText("");
   };
@@ -104,7 +155,11 @@ export function ChatInput({ disabled, onSend, onListenStart, agentIdle = true }:
     }
   };
 
-  const status = mic.listening
+  const status = mic.standby
+    ? "会話モード：話し始めると、読み上げを止めて聞き取ります"
+    : pendingSend
+      ? "応答が届き終わったら送ります"
+      : mic.listening
     ? `${mic.speaking ? "聞き取っています…" : "どうぞ話してください"}${
         mic.auto ? "（黙ると自動で送ります。■ですぐ送信）" : "（■で止める。送る前に直せます）"
       }`
@@ -133,7 +188,7 @@ export function ChatInput({ disabled, onSend, onListenStart, agentIdle = true }:
               className="overflow-hidden"
             >
               <div className="flex items-center gap-3 pt-1 pb-0.5" role="status">
-                <VoiceWave active={mic.listening && mic.speaking} className={cn(!mic.listening && "opacity-50")} />
+                <VoiceWave active={mic.listening && mic.speaking} className={cn((!mic.listening || mic.standby) && "opacity-50")} />
                 <span className="text-[11px] text-muted-foreground">{status}</span>
               </div>
             </motion.div>
