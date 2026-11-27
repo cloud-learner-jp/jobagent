@@ -22,7 +22,7 @@ export type NavItem = {
 export const NAV: NavItem[] = [
   { label: "ダッシュボード", icon: LayoutDashboard, href: "/" },
   { label: "インタビュー", icon: MessagesSquare, href: "/interview" },
-  { label: "求人", icon: Briefcase, count: 12 },
+  { label: "求人", icon: Briefcase, href: "/jobs" },
   { label: "書類", icon: FileText },
   { label: "経歴DB", icon: Database },
   { label: "学習", icon: GraduationCap },

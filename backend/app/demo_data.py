@@ -3,9 +3,12 @@
 
 バックエンドから返していることが分かるよう、フロントのモックと少しだけ内容を変えている
 （ユーザー名の後ろに "(API)" が付く）。
-経歴ファクトDBの集計（factDb）・インタビューの進み具合（interview）・ユーザー名（profile）は、実際のDBから読む。
+経歴ファクトDBの集計（factDb）・インタビューの進み具合（interview）・ユーザー名（profile）・
+求人（jobs）と求人の件数（metrics の「今日の新着」「おすすめ」「応募中」）は、実際のDBから読む。
+「マッチ精度」と精度のグラフ・エージェントの動き は、まだ架空のデータ（フェーズ4で実データにする）。
 """
 from app.db.session import SessionLocal
+from app.services import jobs as job_service
 from app.services.factdb import confidence_summary, interview_progress, profile_name
 from app.schemas import (
     AccuracyPoint,
@@ -24,37 +27,22 @@ def build_dashboard() -> DashboardData:
     with SessionLocal() as db:
         name = profile_name(db)
         progress = InterviewProgress(**interview_progress(db))
+        counts = job_service.count_jobs(db)
+        # おすすめ求人：採点済みの上位3件（一覧は点数の高い順）
+        top_jobs = [
+            JobPosting.model_validate(job_service.job_to_dict(j))
+            for j in job_service.list_jobs(db)
+            if job_service.latest_match(j)
+        ][:3]
     return DashboardData(
         user=User(name=name, target_role="AWSクラウドエンジニア"),
         metrics=[
-            Metric(label="今日の新着", value="12", delta="+4", trend="up", hint="昨日比"),
-            Metric(label="おすすめ", value="3", delta="80点以上", trend="flat", hint="マッチ度"),
-            Metric(label="応募中", value="5", delta="書類通過 2", trend="up", hint="進行中"),
+            Metric(label="今日の新着", value=str(counts["today"]), delta=f"全{counts['total']}件", trend="flat", hint="登録した求人"),
+            Metric(label="おすすめ", value=str(counts["recommended"]), delta="80点以上", trend="flat", hint="マッチ度"),
+            Metric(label="応募中", value=str(counts["applied"]), delta=None, trend=None, hint="応募済みの求人"),
             Metric(label="マッチ精度", value="78%", delta="+6pt", trend="up", hint="先週比"),
         ],
-        jobs=[
-            JobPosting(
-                id="J-1042", title="AWSクラウド運用エンジニア", company="株式会社サンプルクラウド",
-                location="東京・品川", work_style="リモート週3", salary="550〜700万円", score=87,
-                reasons=["CloudWatch運用の実務経験が一致", "SESでの客先常駐経験を評価"],
-                gaps=["Terraformは学習中（🟢で補強可能）"], tags=["AWS", "運用", "SRE"],
-                status="new", posted_at="2026-11-26T06:00:00+09:00",
-            ),
-            JobPosting(
-                id="J-1038", title="生成AI導入支援エンジニア", company="デモ商事株式会社",
-                location="大阪", work_style="フルリモート", salary="600〜800万円", score=81,
-                reasons=["Bedrockの学習実績", "業務改善の経験が求人の重点と一致"],
-                gaps=["顧客折衝の実績をエピソード化すると有利"], tags=["生成AI", "Bedrock", "DX"],
-                status="drafting", posted_at="2026-11-25T18:20:00+09:00",
-            ),
-            JobPosting(
-                id="J-1031", title="インフラエンジニア（クラウド移行）", company="テックサンプル株式会社",
-                location="東京・渋谷", work_style="ハイブリッド", salary="500〜650万円", score=72,
-                reasons=["Linux運用経験", "AWS基礎知識"],
-                gaps=["移行プロジェクトの経験なし", "IaC必須"], tags=["AWS", "移行", "IaC"],
-                status="reviewing", posted_at="2026-11-25T09:10:00+09:00",
-            ),
-        ],
+        jobs=top_jobs,
         agents=[
             AgentInfo(kind="collector", name="収集", status="idle", last_run="06:00"),
             AgentInfo(kind="matcher", name="マッチング", status="idle", last_run="06:04"),

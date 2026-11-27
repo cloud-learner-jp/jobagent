@@ -422,3 +422,101 @@ def interview_progress(db: Session) -> dict:
         "completeness": round(filled / total * 100), "filled_items": filled, "total_items": total,
         "next_question": question, "next_topic": topic, "project_id": project_id,
     }
+
+
+# ------------------------------------------------------------
+# 求人のマッチング用（③マッチング担当が読む。書類と同じく「使ってよい事実」だけを根拠にする）
+# ------------------------------------------------------------
+# 事実の参照ID（LLM に渡し、根拠として返してもらう）
+#   proj:P001       プロジェクト
+#   task:12         作業
+#   tool:P001:3     プロジェクトで使ったツール（project_id と tool_id の組）
+#   ach:4           成果
+#   learn:2         自己学習（実務経験ではない）
+#   vague:task:12   推定の事実（根拠には使えない。「面談で曖昧と伝える」ギャップにだけ使う）
+USABLE = ("confirmed", "recalled")
+FACT_KIND_USABLE = "usable"
+FACT_KIND_LEARNING = "learning"
+FACT_KIND_VAGUE = "vague"
+
+
+def _period(p: Project) -> str:
+    if not p.start_ym:
+        return "期間不明"
+    s = f"{p.start_ym}〜{p.end_ym or '現在'}"
+    return s if p.period_confidence in USABLE else f"{s}（期間は推定）"
+
+
+def matching_facts(db: Session) -> list[dict]:
+    """マッチングの根拠にできる事実の一覧。
+
+    各要素：{"ref": 参照ID, "kind": usable|learning|vague, "project": "P001", "label": 画面用の短い説明, "text": LLM 用の説明}
+    推定（estimated）の事実は kind=vague で返す（根拠には使わせない）。
+    """
+    facts: list[dict] = []
+    for p in list_projects(db):
+        head = f"{p.id} {p.title}"
+        if p.confidence in USABLE:
+            team = f"・{p.team_size}名{'（推定）' if p.team_size_is_estimate else ''}" if p.team_size else ""
+            facts.append({
+                "ref": f"proj:{p.id}", "kind": FACT_KIND_USABLE, "project": p.id,
+                "label": f"{p.id} プロジェクト",
+                "text": f"{head}（{p.employment_type or '雇用形態不明'}・{_period(p)}・役割:{p.role or '不明'}{team}）",
+            })
+        for t in p.tasks:
+            detail = "・".join(x for x in (t.phase, t.ownership, t.initiative) if x)
+            text = f"{head} の作業：{t.description}" + (f"（{detail}）" if detail else "")
+            usable = t.confidence in USABLE
+            facts.append({
+                "ref": f"task:{t.id}" if usable else f"vague:task:{t.id}",
+                "kind": FACT_KIND_USABLE if usable else FACT_KIND_VAGUE, "project": p.id,
+                "label": f"{p.id} 作業：{t.description}", "text": text,
+            })
+        for pt in p.tools:
+            detail = "・".join(x for x in (pt.depth, pt.usage_detail) if x)
+            text = f"{head} で使ったツール：{pt.tool.name}" + (f"（{detail}）" if detail else "")
+            usable = pt.confidence in USABLE
+            ref = f"tool:{p.id}:{pt.tool_id}"
+            facts.append({
+                "ref": ref if usable else f"vague:{ref}",
+                "kind": FACT_KIND_USABLE if usable else FACT_KIND_VAGUE, "project": p.id,
+                "label": f"{p.id} ツール：{pt.tool.name}", "text": text,
+            })
+        for a in p.achievements:
+            value = f"（{'約' if a.is_estimate else ''}{a.metric_value}）" if a.metric_value else ""
+            usable = a.confidence in USABLE
+            facts.append({
+                "ref": f"ach:{a.id}" if usable else f"vague:ach:{a.id}",
+                "kind": FACT_KIND_USABLE if usable else FACT_KIND_VAGUE, "project": p.id,
+                "label": f"{p.id} 成果：{a.description}", "text": f"{head} の成果：{a.description}{value}",
+            })
+    for lr in db.scalars(select(Learning).order_by(Learning.id)):
+        facts.append({
+            "ref": f"learn:{lr.id}", "kind": FACT_KIND_LEARNING, "project": None,
+            "label": f"自己学習：{lr.title}",
+            "text": f"自己学習（実務経験ではない）：{lr.title}" + (f"（{lr.what_built}）" if lr.what_built else ""),
+        })
+    return facts
+
+
+def resolve_fact_refs(
+    facts: list[dict], refs: list[str], allowed_kinds: tuple[str, ...]
+) -> list[dict]:
+    """LLM が返した参照IDのうち、実在し、かつ許された種類のものだけを {ref, label, kind} で返す。
+    存在しないID・推定の事実を「合う理由」の根拠にしたもの などはここで落ちる。"""
+    index = {f["ref"]: f for f in facts}
+    out, seen = [], set()
+    for r in refs:
+        f = index.get(str(r).strip())
+        if f and f["kind"] in allowed_kinds and f["ref"] not in seen:
+            seen.add(f["ref"])
+            out.append({"ref": f["ref"], "label": f["label"], "kind": f["kind"]})
+    return out
+
+
+def desired_conditions(db: Session) -> dict:
+    """プロフィールの希望職種・希望条件（未登録なら空）"""
+    p = db.scalar(select(Profile).order_by(Profile.id))
+    if not p:
+        return {}
+    return {"roles": p.desired_roles or [], "conditions": p.desired_conditions or {}}

@@ -31,6 +31,8 @@ export default async function DashboardPage() {
   // ③ fetch：APIからデータを取得（型は DashboardData）
   const { data, isDemo } = await getDashboard();
   const running = data.agents.filter((a) => a.status === "running").length;
+  // おすすめ＝80点以上（data.jobs は採点済みの上位3件）
+  const recommended = data.jobs.filter((j) => j.score >= 80).length;
 
   return (
     <AppShell status={<StatusPill>{running} エージェント稼働中</StatusPill>}>
@@ -48,11 +50,17 @@ export default async function DashboardPage() {
             <div className="min-w-0">
               <Greeting name={data.user.name} />
               <h1 className="mt-1 font-display text-2xl font-bold leading-tight tracking-wide [word-break:auto-phrase] sm:text-3xl">
-                今日は{" "}
-                <span className="bg-gradient-to-r from-primary to-cyan bg-clip-text text-transparent drop-shadow-[0_0_18px_var(--primary)]">
-                  <CountUp value={`${data.jobs.length}件`} />
-                </span>{" "}
-                のおすすめ求人があります
+                {recommended > 0 ? (
+                  <>
+                    今日は{" "}
+                    <span className="bg-gradient-to-r from-primary to-cyan bg-clip-text text-transparent drop-shadow-[0_0_18px_var(--primary)]">
+                      <CountUp value={`${recommended}件`} />
+                    </span>{" "}
+                    のおすすめ求人があります
+                  </>
+                ) : (
+                  "求人を貼り付けて、おすすめを探しましょう"
+                )}
               </h1>
             </div>
             <Badge tone="primary">目標: {data.user.targetRole}</Badge>
@@ -96,12 +104,21 @@ export default async function DashboardPage() {
                   <CardTitle>おすすめ求人</CardTitle>
                   <CardDescription className="mt-1">経歴DBとフィードバックから自動評価</CardDescription>
                 </div>
-                <Button size="sm" variant="ghost">すべて表示</Button>
+                <Button size="sm" variant="ghost" asChild>
+                  <Link href="/jobs">すべて表示</Link>
+                </Button>
               </CardHeader>
               <CardContent className="space-y-3">
-                {data.jobs.map((job) => (
-                  <JobCard key={job.id} job={job} />
-                ))}
+                {data.jobs.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border-strong p-6 text-center text-xs text-muted-foreground">
+                    まだ採点した求人がありません。
+                    <Link href="/jobs" className="ml-1 text-primary underline-offset-2 hover:underline">
+                      求人を貼り付ける
+                    </Link>
+                  </div>
+                ) : (
+                  data.jobs.map((job) => <JobCard key={job.id} job={job} />)
+                )}
               </CardContent>
             </Card>
 

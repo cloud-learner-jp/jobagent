@@ -52,6 +52,49 @@ export type JobPosting = {
   postedAt: string; // ISO 8601 の日時文字列
 };
 
+// ── 求人画面（/jobs）用。backend/app/schemas.py の JobItem などと対応 ──
+// 採点の根拠にした経歴の事実。ref は "task:12" のような参照ID
+export type FactRef = {
+  ref: string;
+  label: string;
+  kind: "usable" | "learning" | "vague";
+};
+
+export type ReasonDetail = { text: string; facts: FactRef[] };
+
+export type GapKind = "missing" | "learning" | "vague"; // 経験なし / 自己学習で補える / 推定の事実のみ
+export type GapDetail = { text: string; kind: GapKind; facts: FactRef[] };
+
+export type JobFeedbackInfo = { rating: "up" | "down"; reason?: string | null };
+
+// 【TypeScript基本】交差型（&）：JobPosting の項目に、さらに項目を足した型を作る
+export type JobItem = JobPosting & {
+  scored: boolean;
+  matchSummary?: string | null;
+  reasonDetails: ReasonDetail[];
+  gapDetails: GapDetail[];
+  droppedReasons: number; // 根拠が無いので捨てた理由の数
+  requiredSkills: string[];
+  preferredSkills: string[];
+  employmentType?: string | null;
+  summary?: string | null;
+  feedback?: JobFeedbackInfo | null;
+  scoredAt?: string | null;
+  scoredBy?: string | null;
+};
+
+export type JobStatus = JobPosting["status"] | "archived";
+
+export type JobSample = { label: string; text: string };
+
+// 求人の採点の進み具合（SSE で届く）。backend/app/agents/matcher/runner.py と対応
+export type JobEvent =
+  | { type: "created"; jobId: string }
+  | { type: "status"; step: "reading" | "checking"; message: string }
+  | { type: "job"; job: JobItem }
+  | { type: "error"; message: string }
+  | { type: "done" };
+
 export type AgentInfo = {
   kind: AgentKind;
   name: string;
