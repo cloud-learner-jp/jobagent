@@ -3,7 +3,7 @@ import type { DashboardData } from "./types";
 // バックエンド未起動時に表示するデモデータ（架空の人物・企業）
 // 型を付けているので、項目の書き漏れや打ち間違いはビルドで弾かれる
 export const mockDashboard: DashboardData = {
-  user: { name: "山田 太郎", targetRole: "AWSクラウドエンジニア" },
+  user: { name: "Taro Yamada", targetRole: "AWSクラウドエンジニア" },
   metrics: [
     { label: "今日の新着", value: "12", delta: "+4", trend: "up", hint: "昨日比" },
     { label: "おすすめ", value: "3", delta: "80点以上", trend: "flat", hint: "マッチ度" },
@@ -80,4 +80,12 @@ export const mockDashboard: DashboardData = {
     { week: "W7", accuracy: 78, feedbackCount: 50 },
   ],
   factDb: { confirmed: 48, recalled: 21, estimated: 9, learned: 6 },
+  interview: {
+    completeness: 62,
+    filledItems: 26,
+    totalItems: 42,
+    nextQuestion: "「金融系システムのAWS運用」のチームは何人くらいでしたか？",
+    nextTopic: "チーム人数",
+    projectId: "P001",
+  },
 };

@@ -1,4 +1,5 @@
 import type { DashboardData } from "@/lib/types";
+import { CountUp } from "@/components/motion/count-up";
 
 // DashboardData["factDb"] で「DashboardData の factDb の部分の型」を取り出せる
 type FactDb = DashboardData["factDb"];
@@ -27,7 +28,7 @@ export function FactDbCard({ factDb }: { factDb: FactDb }) {
     <div>
       <div className="flex items-end justify-between">
         <p className="font-mono text-2xl font-semibold">
-          {Math.round((usable / total) * 100)}%
+          <CountUp value={`${Math.round((usable / total) * 100)}%`} />
           <span className="ml-1.5 font-sans text-xs font-normal text-muted-foreground">が書類に使用可能</span>
         </p>
         <p className="text-xs text-muted-foreground">{total} 項目</p>
