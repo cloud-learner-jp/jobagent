@@ -351,3 +351,54 @@ export type CreateDocumentInput = {
   companyUrl: string | null;
   companyText: string | null;
 };
+
+// ── 自己学習（/learning。backend/app/schemas.py の LearningItem などと対応） ──
+// プログラムが見つけた AI の痕跡（name：Claude Code など / evidence：CLAUDE.md、コミット12件に記録 など）
+export type AiEvidence = { name: string; evidence: string[] };
+
+// リポジトリの解析結果（LLM の整理 ＋ プログラムで確かめた事実）
+export type RepoAnalysis = {
+  fullName: string;
+  htmlUrl: string;
+  private: boolean;
+  description: string;
+  languages: string[];
+  commitCount: number;
+  period: string;
+  owner: string;
+  fork: boolean;
+  ownCommits: number | null; // 直近の中の本人のコミット数（null：本人が分からない / 0：他の人のリポジトリ）
+  sampledCommits: number;
+  authorship: string; // 「本人のコミット：直近40件のうち38件」など
+  summary: string;
+  features: string[];
+  technologies: string[];
+  learned: string[];
+  aiUsage: string;
+  aiEvidence: { codingAgents: AiEvidence[]; agentFrameworks: AiEvidence[] };
+};
+
+export type LearningLink = {
+  id: number;
+  url: string;
+  isGithub: boolean; // GitHub のリポジトリなら解析できる
+  analysis: RepoAnalysis | null;
+  analysisError: string | null;
+  analyzedAt: string | null;
+};
+
+export type LearningItem = {
+  id: number;
+  title: string;
+  whatBuilt: string | null; // 内容（何を学び、何を作ったか）
+  period: string | null; // 時期（自由入力）
+  links: LearningLink[];
+};
+
+// 作る・直すときに送るもの（backend/app/api/learnings.py の LearningInput と対応）
+export type LearningInput = {
+  title: string;
+  whatBuilt: string | null;
+  period: string | null;
+  urls: string[];
+};

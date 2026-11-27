@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.interview import router as interview_router
 from app.api.documents import router as documents_router
 from app.api.jobs import router as jobs_router
+from app.api.learnings import router as learnings_router
 from app.db.init_db import init_db
 from app.db.session import SessionLocal
 from app.demo_data import build_dashboard
@@ -38,6 +39,7 @@ app.add_middleware(
 app.include_router(interview_router)
 app.include_router(jobs_router)
 app.include_router(documents_router)
+app.include_router(learnings_router)
 
 
 @app.get("/api/health")

@@ -204,3 +204,56 @@ class DocumentItem(CamelModel):
     created_at: Optional[str] = None
     company_url: Optional[str] = None
     company: Optional[CompanyInfo] = None   # 企業研究（無ければ None）
+
+
+# ------------------------------------------------------------
+# 自己学習（/learning。実務経験とは分けて、書類の「自己研鑽」の欄に使う）
+# ------------------------------------------------------------
+class AiEvidence(CamelModel):
+    """プログラムが見つけた AI の痕跡（name：Claude Code など / evidence：CLAUDE.md、コミット12件に記録 など）"""
+    name: str
+    evidence: list[str]
+
+
+class RepoAiEvidence(CamelModel):
+    coding_agents: list[AiEvidence] = []      # AI コーディングエージェントを使って開発した痕跡
+    agent_frameworks: list[AiEvidence] = []   # AI エージェント・LLM のライブラリを使った痕跡
+
+
+class RepoAnalysis(CamelModel):
+    """リポジトリの解析結果（LLM の整理 ＋ プログラムで確かめた事実）"""
+    full_name: str
+    html_url: str
+    private: bool
+    description: str = ""
+    languages: list[str] = []
+    commit_count: int = 0
+    period: str = ""
+    owner: str = ""
+    fork: bool = False
+    own_commits: Optional[int] = None   # 直近の中の本人のコミット数（None：本人が分からない / 0：他の人のリポジトリ）
+    sampled_commits: int = 0
+    authorship: str = ""                # 「本人のコミット：直近40件のうち38件」など
+    summary: str
+    features: list[str] = []
+    technologies: list[str] = []
+    learned: list[str] = []
+    ai_usage: str = ""
+    ai_evidence: RepoAiEvidence = RepoAiEvidence()
+
+
+class LearningLinkItem(CamelModel):
+    id: int
+    url: str
+    is_github: bool                     # GitHub のリポジトリなら解析できる
+    analysis: Optional[RepoAnalysis] = None
+    analysis_error: Optional[str] = None
+    analyzed_at: Optional[str] = None
+
+
+class LearningItem(CamelModel):
+    id: int
+    title: str
+    what_built: Optional[str] = None    # 内容（何を学び、何を作ったか）
+    period: Optional[str] = None        # 時期（自由入力。例：2026-09〜現在）
+    links: list[LearningLinkItem] = []

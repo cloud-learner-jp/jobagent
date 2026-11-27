@@ -10,7 +10,7 @@
  *   ブラウザ側から呼ぶものは client-api.ts にある。
  */
 import type {
-  DashboardData, DocumentItem, FactProject, JobItem, JobSample, LlmProvider, Preferences, Profile,
+  DashboardData, DocumentItem, FactProject, JobItem, JobSample, LearningItem, LlmProvider, Preferences, Profile,
 } from "./types";
 import { mockDashboard } from "./mock";
 
@@ -74,6 +74,11 @@ export async function getJobs() {
 // 作った応募書類（新しい順）
 export async function getDocuments() {
   return getJson<DocumentItem[]>("/api/documents", []);
+}
+
+// 自己学習（登録順）
+export async function getLearnings() {
+  return getJson<LearningItem[]>("/api/learnings", []);
 }
 
 export async function getJobSamples() {
