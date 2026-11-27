@@ -18,6 +18,7 @@ import { ChatBubble } from "./chat-message";
 import { ChatInput } from "./chat-input";
 import { FactPanel } from "./fact-panel";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { useAnimate } from "motion/react";
 import { AgentAvatar } from "@/components/avatar/agent-avatar";
 import { ReactionOverlay } from "@/components/avatar/reaction-overlay";
@@ -182,11 +183,16 @@ export function InterviewWorkspace({
       {/* 左：チャット */}
       <section ref={chatScope} className="relative flex min-h-0 flex-col">
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <AgentAvatar agent="interviewer" mood={mood} size={44} />
-            <div className="min-w-0">
-              <h1 className="font-display text-base font-bold tracking-wide">経歴インタビュー</h1>
-              <p className="hidden text-[11px] text-muted-foreground sm:block">⑨ 経歴インタビュー担当が、質問しながら経歴DBを育てます</p>
+            {/* 見出しと、アバターの反応（劇画：フキダシ / シンプル：通知）を同じ場所で入れ替える。
+                チャットの上に重ねると、幅によって発言やアイコンに重なるため、ヘッダーの中だけに出す */}
+            <div className="relative min-w-0 flex-1 self-stretch">
+              <div className={cn("flex h-full min-w-0 flex-col justify-center transition-opacity", bubble && "opacity-0")}>
+                <h1 className="truncate font-display text-base font-bold tracking-wide">経歴インタビュー</h1>
+                <p className="hidden truncate text-[11px] text-muted-foreground sm:block">⑨ 経歴インタビュー担当が、質問しながら経歴DBを育てます</p>
+              </div>
+              <ReactionOverlay bubble={bubble} />
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -209,10 +215,6 @@ export function InterviewWorkspace({
           </div>
         </div>
 
-        {/* アバターの反応（劇画：フキダシ / シンプル：通知）。ヘッダーの下に重ねて出す */}
-        <div className="relative">
-          <ReactionOverlay bubble={bubble} />
-        </div>
         <div ref={scrollRef} className="relative flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl space-y-6 px-6 py-8">
             {messages.map((m, i) => (
