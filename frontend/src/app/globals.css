@@ -41,6 +41,29 @@
   --font-display: "Zen Maru Gothic", "Noto Sans JP Variable", system-ui, sans-serif;
 }
 
+/* ------------------------------------------------------------
+   劇画テーマ（<html data-theme="gekiga">）：墨の黒＋紙の白＋赤の差し色
+   変数を差し替えるだけで、部品はそのまま劇画の配色になる。
+   確からしさラベルの緑・黄（--success / --warning）は意味のある色なので残す。
+   ------------------------------------------------------------ */
+:root[data-theme="gekiga"] {
+  --background: #0b0b0b; /* 墨 */
+  --foreground: #f2eee4; /* 紙 */
+  --card: #131313;
+  --card-foreground: #f2eee4;
+  --muted: #1d1d1d;
+  --muted-foreground: #a39f96;
+  --border: rgb(242 238 228 / 0.16);
+  --border-strong: rgb(242 238 228 / 0.42);
+  --primary: #e1252d; /* 赤の差し色 */
+  --primary-foreground: #fffaf0;
+  --accent-cyan: #f2eee4; /* 2色目のアクセントは紙の白にする（グラデーションが赤→白になる） */
+  --danger: #ff5a5f;
+  --radius: 6px;
+  /* 見出しは丸い書体をやめ、太いゴシック（Noto Sans JP の 900）に */
+  --font-display: "Noto Sans JP Variable", system-ui, sans-serif;
+}
+
 html {
   color-scheme: dark;
 }
@@ -224,5 +247,71 @@ body {
   }
   .glow-button:hover {
     transform: none;
+  }
+}
+
+/* ============================================================
+   劇画テーマの演出
+   ============================================================ */
+
+/* 背景：オーロラの光の代わりに、スクリーントーン（網点）と周辺の暗がり */
+[data-theme="gekiga"] .aurora__blob {
+  display: none;
+}
+[data-theme="gekiga"] .aurora::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(ellipse 70% 60% at 50% 40%, transparent 40%, rgb(0 0 0 / 0.65) 100%),
+    radial-gradient(rgb(242 238 228 / 0.07) 0.8px, transparent 1px);
+  background-size: auto, 5px 5px;
+}
+[data-theme="gekiga"] .bg-grid {
+  background-image: none;
+}
+
+/* カード：太い墨線とずらした影で、漫画のコマのように */
+[data-theme="gekiga"] .ui-card {
+  border-width: 2px;
+  border-color: var(--border-strong);
+  box-shadow: 5px 5px 0 0 rgb(0 0 0 / 0.9);
+  backdrop-filter: none;
+}
+
+/* 見出し：太く */
+[data-theme="gekiga"] .font-display {
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+/* 光るボタン：赤ベタ＋墨の影。浮くときは影がずれる */
+[data-theme="gekiga"] .glow-button {
+  background-image: none;
+  background-color: var(--primary);
+  border: 2px solid var(--foreground);
+  box-shadow: 4px 4px 0 0 var(--foreground);
+  animation: none;
+}
+[data-theme="gekiga"] .glow-button:hover {
+  box-shadow: 6px 6px 0 0 var(--foreground);
+}
+
+/* 擬音（ドンッ・ギロッ など）：赤い極太の字に、墨のふち */
+.sfx {
+  font-family: "Noto Sans JP Variable", system-ui, sans-serif;
+  font-weight: 900;
+  font-style: italic;
+  color: var(--primary);
+  -webkit-text-stroke: 1.5px var(--background);
+  paint-order: stroke fill;
+  transform: rotate(-12deg) skewX(-8deg);
+  letter-spacing: -0.04em;
+  text-shadow: 2px 2px 0 var(--background);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="gekiga"] .glow-button:hover {
+    box-shadow: 4px 4px 0 0 var(--foreground);
   }
 }

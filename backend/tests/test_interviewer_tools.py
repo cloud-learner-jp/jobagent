@@ -14,10 +14,14 @@ from app.services import factdb
 
 
 @pytest.fixture
-def save_project(session_factory, monkeypatch):
+def tools(session_factory, monkeypatch):
     # ツールが使う DB を、テスト用のメモリDB に差し替える
     monkeypatch.setattr(interviewer_tools, "SessionLocal", session_factory)
-    tools = {t.tool_name: t for t in interviewer_tools.build_tools("test-session")}
+    return {t.tool_name: t for t in interviewer_tools.build_tools("test-session")}
+
+
+@pytest.fixture
+def save_project(tools):
     return tools["save_project"]
 
 
@@ -39,3 +43,12 @@ def test_tool_reports_kept_confidence(save_project, db):
     out = json.loads(save_project(project_id=p.id, team_size=30, confidence="recalled"))
     assert "note" in out["result"]
     assert out["ui"]["confidence"] == "confirmed"   # 画面にも「確定」のまま表示される
+
+
+def test_saved_event_carries_initiative(tools, db):
+    """画面のアバターが「自主提案」に反応できるよう、saved イベントに initiative を載せる"""
+    p = factdb.upsert_project(db, title="架空の案件")
+    out = json.loads(tools["save_task"](project_id=p.id, description="手順書の改善", initiative="自主提案"))
+    assert out["ui"]["initiative"] == "自主提案"
+    out = json.loads(tools["update_task"](task_id=out["result"]["task_id"], ownership="主担当"))
+    assert out["ui"]["initiative"] == "自主提案"

@@ -1,10 +1,11 @@
 "use client";
 
-import { Bot, Database, Loader2, AlertTriangle, FolderPlus, Wrench, ListChecks, Trophy, BookOpen } from "lucide-react";
+import { Database, Loader2, AlertTriangle, FolderPlus, Wrench, ListChecks, Trophy, BookOpen } from "lucide-react";
 import type { ChatMessage, SavedFact } from "@/lib/types";
 import { ConfidenceBadge } from "@/components/confidence-badge";
 import { ChoiceChips } from "./choice-chips";
 import { cn } from "@/lib/utils";
+import { AgentAvatar } from "@/components/avatar/agent-avatar";
 
 const TOOL_LABEL: Record<string, string> = {
   list_projects: "経歴DBを確認しています",
@@ -72,9 +73,8 @@ export function ChatBubble({
   const thinking = message.streaming && !message.text && !message.activeTool;
   return (
     <div className="flex gap-3">
-      <div className="grid size-8 shrink-0 place-items-center rounded-full border border-primary/30 bg-gradient-to-br from-primary/25 to-cyan/15">
-        <Bot className="size-4 text-primary" />
-      </div>
+      {/* 発言ごとの小さなアバター（表情は通常のまま。動く表情はヘッダーの大きいアバターで見せる） */}
+      <AgentAvatar agent="interviewer" size={32} />
       <div className="min-w-0 flex-1 space-y-2">
         {(message.text || thinking) && (
           <div className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">

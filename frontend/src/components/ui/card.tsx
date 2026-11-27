@@ -6,7 +6,8 @@ export function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "rounded-xl border border-border bg-card/80 text-card-foreground backdrop-blur-sm",
+        // ui-card：劇画テーマで太い墨線にするための目印（globals.css）
+        "ui-card rounded-xl border border-border bg-card/80 text-card-foreground backdrop-blur-sm",
         "shadow-[inset_0_1px_0_0_rgb(255_255_255/0.04)]",
         className,
       )}
