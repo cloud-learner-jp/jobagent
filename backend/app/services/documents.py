@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import timezone
 from typing import Optional
 
@@ -27,6 +28,18 @@ NEEDS_JOB = ("pr_motivation",)
 # 根拠にできる事実の種類（usable=確定・想起の実務 / learning=自己学習 / job=求人の本文 / company=企業の公式サイト）
 ALLOWED_KINDS = (factdb.FACT_KIND_USABLE, factdb.FACT_KIND_LEARNING, "job", "company")
 MAX_COMPANY_TEXT = 30_000  # 貼り付けた企業の情報の上限（文字）
+
+
+# 書類に使わない強い言葉（オーナーの方針：根拠があっても柔らかく言い換える）。
+# 「リードタイム」のような技術用語は対象外
+SOFTEN_WORDS = re.compile(r"主導|牽引|指揮|リード(?!タイム)")
+SOFTEN_NOTE = "「主導」などの強い言葉は使わない方針です。「自ら提案し」「中心となって進め」「取りまとめ」などに言い換えてください"
+
+
+def strong_word(text: str) -> Optional[str]:
+    """書類に使わない強い言葉が含まれていれば、その言葉を返す"""
+    m = SOFTEN_WORDS.search(text)
+    return m.group(0) if m else None
 
 
 class DocumentError(ValueError):
