@@ -7,6 +7,7 @@
  * - 👍👎 は理由も一緒に保存できる（⑦改善担当の学習材料・次の採点のヒントになる）
  */
 import { useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   Archive,
@@ -20,6 +21,7 @@ import {
   ThumbsDown,
   ThumbsUp,
   Wallet,
+  Wand2,
 } from "lucide-react";
 import type { FactRef, GapKind, JobItem, JobPosting } from "@/lib/types";
 import { JOB_STATUSES, JOB_STATUS_LABEL } from "@/lib/job-status";
@@ -176,6 +178,12 @@ export function JobDetailCard({ job, busy, onRescore, onFeedback, onStatus }: Pr
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => onRescore(job.id)}>
             <RefreshCw />
             採点し直す
+          </Button>
+          <Button size="sm" variant="primary" asChild>
+            <Link href={`/documents?jobId=${encodeURIComponent(job.id)}&kind=pr_motivation`}>
+              <Wand2 />
+              書類を作成
+            </Link>
           </Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => onStatus(job.id, "archived")} aria-label="一覧から外す">
             <Archive />

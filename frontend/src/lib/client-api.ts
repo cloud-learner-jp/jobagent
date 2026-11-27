@@ -11,7 +11,10 @@
  *   data: {"type":"text","delta":"こんに"}\n\n
  *   data: {"type":"text","delta":"ちは"}\n\n
  */
-import type { FactProject, HistoryMessage, InterviewEvent, JobEvent, JobItem, JobStatus, Preferences } from "./types";
+import type {
+  CreateDocumentInput, DocumentEvent, DocumentItem, FactProject, HistoryMessage, InterviewEvent, JobEvent, JobItem,
+  JobStatus, Preferences,
+} from "./types";
 
 /**
  * POST して、SSE のイベントを1つずつ onEvent に渡す（インタビュー・求人の採点で共通）
@@ -132,4 +135,17 @@ export async function fetchFactProjects(): Promise<FactProject[]> {
   const res = await fetch("/api/factdb/projects", { cache: "no-store" });
   if (!res.ok) throw new Error(`API error: ${res.status}`);
   return (await res.json()) as FactProject[];
+}
+
+// ── 応募書類（/documents） ─────────────────────────────────
+/** 書類を作る（④書く → ⑤裏を取る → ⑤'人事 の掛け合いを onEvent で受け取る） */
+export function streamCreateDocument(input: CreateDocumentInput, onEvent: (ev: DocumentEvent) => void): Promise<void> {
+  return postSse<DocumentEvent>("/api/documents", input, onEvent);
+}
+
+/** 書類の一覧を読み直す（掛け合いの途中で接続が切れたときなど） */
+export async function fetchDocuments(): Promise<DocumentItem[]> {
+  const res = await fetch("/api/documents", { cache: "no-store" });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  return (await res.json()) as DocumentItem[];
 }

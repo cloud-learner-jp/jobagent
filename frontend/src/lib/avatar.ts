@@ -14,8 +14,18 @@ import type { Theme } from "./theme";
 export const EXPRESSIONS = ["normal", "talk", "think", "sharp", "nod"] as const;
 export type Expression = (typeof EXPRESSIONS)[number];
 
-// エージェントの種類（今は経歴インタビュー担当だけ。増えたらここに足す）
-export type AvatarAgent = "interviewer";
+// エージェントの種類（増えたらここに足す）
+//   interviewer=⑨経歴インタビュー担当 / writer=④書類作成（元新聞記者）/ fact_checker=⑤事実確認（調査員）
+//   recruiter=⑤'採用担当役（人事のプロ）/ parser=②解析担当（企業研究）
+export type AvatarAgent = "interviewer" | "writer" | "fact_checker" | "recruiter" | "parser";
+
+export const AGENT_NAME: Record<AvatarAgent, string> = {
+  interviewer: "インタビュアー",
+  writer: "書類作成",
+  fact_checker: "事実確認",
+  recruiter: "採用担当役",
+  parser: "企業研究",
+};
 
 /**
  * アバターの状態（SSE のイベントで変わる）

@@ -25,7 +25,7 @@ export const NAV: NavItem[] = [
   { label: "希望条件", icon: Target, href: "/preferences" },
   { label: "インタビュー", icon: MessagesSquare, href: "/interview" },
   { label: "求人採点", icon: Briefcase, href: "/jobs" },
-  { label: "書類", icon: FileText },
+  { label: "書類", icon: FileText, href: "/documents" },
   { label: "経歴DB", icon: Database },
   { label: "学習", icon: GraduationCap },
 ];
