@@ -25,6 +25,9 @@ class CreateDocumentRequest(CamelModel):
     kind: DocKind
     job_id: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_-]+$")
     target_role: Optional[str] = Field(None, max_length=200)   # 未指定なら希望条件の希望職種
+    # 応募先企業の公式サイト（1ページだけ読む。求人サイトは不可）か、そのページの本文の貼り付け
+    company_url: Optional[str] = Field(None, max_length=500)
+    company_text: Optional[str] = Field(None, max_length=30_000)
 
 
 @router.get("", response_model=list[DocumentItem], response_model_by_alias=True)
@@ -46,7 +49,10 @@ def get_document(doc_id: str) -> DocumentItem:
 async def create_document(req: CreateDocumentRequest) -> StreamingResponse:
     try:
         with SessionLocal() as db:
-            doc_id = documents.create_document(db, kind=req.kind, job_id=req.job_id, role=req.target_role).id
+            doc_id = documents.create_document(
+                db, kind=req.kind, job_id=req.job_id, role=req.target_role,
+                company_url=req.company_url, company_text=req.company_text,
+            ).id
     except DocumentError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 

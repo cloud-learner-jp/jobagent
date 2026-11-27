@@ -57,7 +57,8 @@ export type JobPosting = {
 export type FactRef = {
   ref: string;
   label: string;
-  kind: "usable" | "learning" | "vague" | "job"; // job=求人の本文（志望動機の根拠）
+  // job=求人の本文 / company=企業の公式サイトの整理（どちらも志望動機などの根拠。経験の根拠ではない）
+  kind: "usable" | "learning" | "vague" | "job" | "company";
 };
 
 export type ReasonDetail = { text: string; facts: FactRef[] };
@@ -278,6 +279,18 @@ export type DocumentSection = {
   sentences: DocumentSentence[];
 };
 
+// 企業研究（公式サイトの1ページ、または貼り付けた本文から整理した、求める人物像など）
+export type CompanyInfo = {
+  id: number;
+  url: string | null; // 貼り付けのときは null
+  pageTitle: string | null;
+  company: string;
+  business: string;
+  idealCandidate: string[];
+  values: string[];
+  keywords: string[];
+};
+
 export type DocumentItem = {
   id: string;
   kind: DocKind;
@@ -291,4 +304,6 @@ export type DocumentItem = {
   error: string | null;
   model: string | null;
   createdAt: string | null;
+  companyUrl: string | null;
+  company: CompanyInfo | null; // 企業研究（無ければ null）
 };

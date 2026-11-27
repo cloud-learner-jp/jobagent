@@ -60,3 +60,32 @@ def migrate_field_labels(engine: Engine) -> int:
         db.add(AppMeta(key=FIELD_LABELS_KEY, value=f"done {datetime.now().isoformat(timespec='seconds')} ({len(todo)})"))
         db.commit()
         return len(todo)
+
+
+# あとから足した列（既存の DB の表には create_all では足されないので、無ければ足す）
+#   値の無い列（NULL 可）だけを書くこと。ALTER TABLE ADD COLUMN は既存の行を NULL にする
+ADDED_COLUMNS = {
+    "documents": ("company_url", "company_profile_id"),
+}
+
+
+def add_missing_columns(engine: Engine) -> list[str]:
+    """ADDED_COLUMNS のうち、DB の表に無い列を足す。足した列名を返す"""
+    from sqlalchemy import inspect, text
+
+    from app.db.models import Base
+
+    insp = inspect(engine)
+    added = []
+    with engine.begin() as conn:
+        for table, columns in ADDED_COLUMNS.items():
+            if not insp.has_table(table):
+                continue
+            existing = {c["name"] for c in insp.get_columns(table)}
+            for name in columns:
+                if name in existing:
+                    continue
+                col = Base.metadata.tables[table].c[name]
+                conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {col.type.compile(engine.dialect)}'))
+                added.append(f"{table}.{name}")
+    return added

@@ -4,6 +4,8 @@
 - 1往復目：書く役が、わざと盛った文（根拠なしの「主導」）を混ぜ、成果の数字も使わない
   → 事実確認担当が「根拠が、ない。」で削除、採用担当役が「数字が無い」と突き返す
 - 2往復目：盛った文を消し、成果を足して書き直す → 両方 OK で仕上がり
+- 企業研究：本文から「求める」「価値観」などを含む行を拾うだけの簡易版。
+  整理できたら、自己PR・志望動機の締めに、企業の価値観に触れる文（根拠 company:）を足す
 
 文は経歴DBの事実から機械的に組み立てるので、根拠の確認・保存は本物と同じルールを通る。
 """
@@ -13,7 +15,7 @@ import asyncio
 import os
 
 from app.agents.documents.runner import (
-    CheckResult, Draft, DraftSection, DraftSentence, Review, ReviewComment, SentenceCheck,
+    CheckResult, CompanyAnalysis, Draft, DraftSection, DraftSentence, Review, ReviewComment, SentenceCheck,
 )
 from app.agents.matcher.demo import _keywords
 
@@ -52,9 +54,47 @@ def _related(role: str | None, groups: dict[str, list[dict]]) -> bool:
     return any(w.lower() in text for w in words)
 
 
+_IDEAL = ("求める", "人物像", "こんな方", "歓迎", "求めている")
+_VALUES = ("価値観", "バリュー", "Value", "行動指針", "大切に", "ミッション", "Mission", "ビジョン")
+
+
+def _pick(lines: list[str], keys: tuple[str, ...]) -> list[str]:
+    """見出しの行（キーワードを含む行）の次の行から、短い行を拾う"""
+    out = []
+    for i, ln in enumerate(lines):
+        if any(k in ln for k in keys):
+            for nxt in lines[i + 1:i + 4]:
+                if 4 <= len(nxt) <= 40 and not any(k in nxt for k in keys) and nxt not in out:
+                    out.append(nxt)
+    return out[:4]
+
+
+def _company_sentence(ctx: dict) -> list[DraftSentence]:
+    """企業研究があれば、その価値観・人物像に触れる締めの文（根拠は company:）"""
+    c = ctx.get("company")
+    if not c:
+        return []
+    p = c["profile"] or {}
+    word = (p.get("values") or p.get("ideal_candidate") or [None])[0]
+    if not word:
+        return []
+    return [_s(f"貴社が大切にされている「{word}」を、これまでの経験とともに実践したいと考えています。",
+               c["ref"], aspiration=True)]
+
+
 class DemoAgents:
     def __init__(self) -> None:
         self.round = 0
+
+    # ---- ②企業研究 ----
+    async def analyze(self, message: str, ctx: dict) -> CompanyAnalysis:
+        await _wait()
+        lines = [ln.strip() for ln in (ctx.get("page_text") or "").splitlines() if ln.strip()]
+        title = (ctx.get("page_title") or "").split("|")[0].split("｜")[0].strip()
+        return CompanyAnalysis(
+            company=title, business=next((ln for ln in lines if "事業" in ln and len(ln) <= 80), ""),
+            ideal_candidate=_pick(lines, _IDEAL), values=_pick(lines, _VALUES),
+        )
 
     # ---- ④ 書く ----
     async def write(self, message: str, ctx: dict) -> Draft:
@@ -78,7 +118,8 @@ class DemoAgents:
             need = (job.get("required_skills") or ["業務"])[0]
             mot = [_s(f"貴社の求人で求められている「{need}」は、これまでの経験と重なります。",
                       f"job:{job.get('id')}", *([all_tasks[0]["ref"]] if all_tasks else [])),
-                   _s("これまでの経験を活かし、貴社のサービスの安定運用に貢献したいと考えています。", aspiration=True)]
+                   _s("これまでの経験を活かし、貴社のサービスの安定運用に貢献したいと考えています。", aspiration=True),
+                   *_company_sentence(ctx)]
             return Draft(sections=[DraftSection(heading="自己PR", sentences=pr),
                                    DraftSection(heading="志望動機", sentences=mot)])
 
@@ -112,6 +153,7 @@ class DemoAgents:
             sections.append(DraftSection(heading="自己PR", sentences=[
                 _s(f"{_after(all_tasks[0]['label'])}の経験を土台に、確実な運用を強みとしています。", all_tasks[0]["ref"]),
                 _s("新しい環境でも、学び続ける姿勢で貢献したいと考えています。", aspiration=True),
+                *_company_sentence(ctx),
             ]))
         return Draft(sections=sections)
 
