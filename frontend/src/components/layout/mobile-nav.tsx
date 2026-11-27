@@ -79,7 +79,7 @@ export function MobileNav() {
             </div>
             <NavList onNavigate={() => setOpen(false)} />
             <div className="mt-auto">
-              <SettingsItem onNavigate={() => setOpen(false)} />
+              <SettingsItem />
             </div>
           </motion.aside>
         </>
