@@ -1,4 +1,5 @@
 fastapi>=0.115
+httpx>=0.27                       # 企業の公式サイトを1ページだけ読む（求人サイトは読まない）
 uvicorn[standard]>=0.30
 sqlalchemy>=2.0
 psycopg[binary]>=3.1

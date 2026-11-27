@@ -383,6 +383,26 @@ class Document(TimestampMixin, Base):
     dropped_sentences: Mapped[int] = mapped_column(Integer, default=0)   # 根拠が無い・誇張で外した文の数
     error: Mapped[Optional[str]] = mapped_column(Text)
     model: Mapped[Optional[str]] = mapped_column(String(100))
+    # 応募先企業の公式サイト（オーナーが入力した1ページ）。求める人物像に合わせて書くのに使う
+    company_url: Mapped[Optional[str]] = mapped_column(String(500))
+    company_profile_id: Mapped[Optional[int]] = mapped_column(ForeignKey("company_profiles.id", ondelete="SET NULL"))
+
+
+# ------------------------------------------------------------
+# 10-3. 企業研究（公式サイトの1ページ、または貼り付けた本文から「求める人物像」を整理したもの）
+#   求人サイトは読まない。リンクはたどらない。robots.txt で禁止されていれば読まない
+# ------------------------------------------------------------
+class CompanyProfile(Base):
+    __tablename__ = "company_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    url: Mapped[Optional[str]] = mapped_column(String(500), index=True)   # 貼り付けのときは空
+    page_title: Mapped[Optional[str]] = mapped_column(String(300))
+    text: Mapped[str] = mapped_column(Text)                                # 読んだ本文（長すぎる分は切る）
+    # 整理した結果：{"company": "...", "business": "...", "ideal_candidate": [...], "values": [...], "keywords": [...]}
+    profile: Mapped[Optional[dict]] = mapped_column(JsonType)
+    model: Mapped[Optional[str]] = mapped_column(String(100))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 # ------------------------------------------------------------

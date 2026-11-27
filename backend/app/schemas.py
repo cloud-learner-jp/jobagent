@@ -49,7 +49,8 @@ class FactRef(CamelModel):
     """採点の根拠にした経歴の事実（例：ref="task:12", label="P001 作業：手順書の作成"）"""
     ref: str
     label: str
-    kind: Literal["usable", "learning", "vague", "job"]   # job=求人の本文（志望動機の根拠）
+    # job=求人の本文 / company=企業の公式サイトの整理（どちらも志望動機などの根拠。経験の根拠ではない）
+    kind: Literal["usable", "learning", "vague", "job", "company"]
 
 
 class ReasonDetail(CamelModel):
@@ -176,6 +177,18 @@ class DocumentSection(CamelModel):
     sentences: list[DocumentSentence]
 
 
+class CompanyInfo(CamelModel):
+    """企業研究（公式サイトの1ページ、または貼り付けた本文から整理した、求める人物像など）"""
+    id: int
+    url: Optional[str] = None      # 貼り付けのときは None
+    page_title: Optional[str] = None
+    company: str
+    business: str
+    ideal_candidate: list[str]
+    values: list[str]
+    keywords: list[str]
+
+
 class DocumentItem(CamelModel):
     id: str
     kind: DocKind
@@ -189,3 +202,5 @@ class DocumentItem(CamelModel):
     error: Optional[str] = None
     model: Optional[str] = None
     created_at: Optional[str] = None
+    company_url: Optional[str] = None
+    company: Optional[CompanyInfo] = None   # 企業研究（無ければ None）
