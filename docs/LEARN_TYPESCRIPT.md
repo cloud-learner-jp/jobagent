@@ -216,6 +216,10 @@ export default async function DashboardPage() {
 | 交差型 `A & { ... }` | 既存の型に項目を足した型を作る。ダッシュボードの求人（JobPosting）＋詳しい情報 ＝ JobItem | `lib/types.ts` の `JobItem` |
 | ジェネリック関数 `postSse<E>(...)` | イベントの型だけ変えて、同じ処理（SSE の読み取り）をインタビューと求人で使い回す | `lib/client-api.ts` |
 | `Object.keys(x) as K[]` | `Object.keys` は string[] を返すので、キーの型の配列だと教える | `lib/job-status.ts` |
+| `Record<K, V>` | K のすべての名前に V を1つずつ持つ辞書。種類を足し忘れると型エラーになる | `lib/documents.ts` の `DOC_KINDS` |
+| `Partial<T>` | T の項目を全部「あってもなくてもよい」にした型。一部だけ書き換えるときの引数に使う | `documents-workspace.tsx` の `patchRound` |
+| `<Button asChild>` | ボタンの見た目のまま、中身の部品（`<Link>` など）として動かす（Radix の Slot） | `job-card.tsx`、`job-detail-card.tsx` |
+| `searchParams: Promise<{...}>` | Next.js 15 のページでは、URL の `?a=1` が Promise で渡るので `await` して読む。値は信用せず確かめる | `app/documents/page.tsx` |
 | `Partial<Record<K, V>>` | 「K のどの名前でも、あってもなくてもよい」辞書。全体と違う項目だけが入る `fieldLabels` に使う。読むときは `?.` で | `types.ts` の `FactProject.fieldLabels`、`fact-panel.tsx` |
 | `<K extends keyof T>(key: K, value: T[K])` | 「T のどの項目でも、その項目に合う型の値で」更新できる関数。項目名の打ち間違いや型違いをエラーにできる | `preferences-form.tsx` の `set` |
 | `useRef` の値と型の絞り込み | `ref.current = "none"` の直後に `await` しても、TypeScript は値が変わらないと思い込む。関数で読むと避けられる | `jobs-workspace.tsx` の `readOutcome` |

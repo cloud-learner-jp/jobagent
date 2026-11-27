@@ -5,6 +5,7 @@
  * useState で「押された👍👎」を覚えておき、変わると画面が自動で更新される。
  */
 import { useState } from "react";
+import Link from "next/link";
 import { ThumbsUp, ThumbsDown, Wand2, MapPin, Wallet, Laptop, CheckCircle2, AlertCircle } from "lucide-react";
 import type { JobPosting } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
@@ -88,9 +89,12 @@ export function JobCard({ job }: { job: JobPosting }) {
               >
                 <ThumbsDown />
               </Button>
-              <Button size="sm" variant="primary">
-                <Wand2 />
-                書類を作成
+              {/* 【TypeScript基本】asChild：Button の見た目のまま、中身の Link（ページ移動）として動かす */}
+              <Button size="sm" variant="primary" asChild>
+                <Link href={`/documents?jobId=${encodeURIComponent(job.id)}&kind=pr_motivation`}>
+                  <Wand2 />
+                  書類を作成
+                </Link>
               </Button>
             </div>
           </div>
