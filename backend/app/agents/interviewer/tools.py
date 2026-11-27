@@ -60,10 +60,14 @@ def build_tools(session_id: str) -> list:
         team_size: int = 0,
         team_size_is_estimate: bool = False,
         summary: str = "",
-        confidence: str = "confirmed",
-        source: str = "memory",
+        confidence: str = "",
+        source: str = "",
     ) -> str:
         """プロジェクトを新規作成、または project_id を指定して更新する。
+
+        更新するときは、変えたい項目だけを渡す（ほかの項目は空のままでよい。空の項目は変わらない）。
+        プロジェクト全体の confidence は更新で下がらない。一部の項目があいまいなら、
+        期間は period_confidence、人数は team_size_is_estimate で表す。
 
         Args:
             title: プロジェクト名（例: 金融系システムのAWS運用）。新規作成時は必須
@@ -77,9 +81,9 @@ def build_tools(session_id: str) -> list:
             role: 立場・役割（例: 運用担当・一次対応）
             team_size: チーム人数。不明なら 0
             team_size_is_estimate: 人数が概数なら true
-            summary: 概要（ユーザーの言葉を要約）
-            confidence: プロジェクト全体の確からしさ
-            source: memory / document / ai_suggested
+            summary: 概要（ユーザーの言葉を要約）。人数・期間など専用の項目がある情報は入れない
+            confidence: プロジェクト全体の確からしさ。新規作成時に指定（空なら confirmed）。更新時は通常は空
+            source: memory / document / ai_suggested。新規作成時に指定（空なら memory）。更新しても変わらない
         """
         try:
             with SessionLocal() as db:
@@ -92,8 +96,14 @@ def build_tools(session_id: str) -> list:
                     team_size_is_estimate=team_size_is_estimate if team_size else None,
                     summary=summary, confidence=confidence, source=source,
                 )
-                return _ok({"project_id": p.id},
-                           _saved("project", f"{p.id} {p.title}", p.confidence, p.id))
+                result: dict = {"project_id": p.id}
+                if project_id and confidence and confidence != p.confidence:
+                    # ラベルを据え置いたことを LLM に伝え、「想起で保存しました」などと誤って言わせない
+                    result["note"] = (
+                        f"プロジェクト全体の確からしさは {p.confidence} のまま据え置きました。"
+                        f"期間の確からしさ: {p.period_confidence}、人数が概数: {p.team_size_is_estimate}"
+                    )
+                return _ok(result, _saved("project", f"{p.id} {p.title}", p.confidence, p.id))
         except FactDbError as e:
             return _err(e)
 
