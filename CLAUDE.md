@@ -43,6 +43,8 @@ docs/       HANDOFF.md（引き継ぎ）、LEARN_TYPESCRIPT.md（学習ガイド
 - 秘密情報（APIキー、DBパスワード）をコードに書かない。環境変数か Secrets Manager。
 - UI はダークテーマ。色は `globals.css` の変数を使い、直接の色指定を増やさない。
   `npx shadcn init` は globals.css を上書きするので実行しない（`add` は可）。
+- UI テーマは「シンプル」と「劇画」を切り替え可能にする方針。詳細は HANDOFF の「将来のタスク：劇画テーマ」
+- キャラクター・セリフ・絵はすべてオリジナル。既存の漫画やアニメのキャラクター、顔つき、名前、決めゼリフに似せない（著作権のため）
 
 ## コマンド（Windows / PowerShell）
 ```powershell
