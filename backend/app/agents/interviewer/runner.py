@@ -13,9 +13,9 @@
 from __future__ import annotations
 
 import json
-import os
 from typing import AsyncIterator
 
+from app.agents.llm import build_model, env_int, provider  # noqa: F401（provider は api から使う）
 from app.agents.interviewer.prompts import SYSTEM_PROMPT
 from app.agents.interviewer.tools import build_tools
 
@@ -33,55 +33,18 @@ CONTINUE_PROMPT = (
 )
 
 
-def _env_int(name: str, default: int) -> int:
-    """整数の環境変数を読む。未設定・空・数字でない場合は既定値"""
-    try:
-        return int(os.getenv(name) or default)
-    except ValueError:
-        return default
-
-
 # 1回の応答で生成できる最大トークン数。長い職務経歴を貼り付けられても途中で切れにくいよう大きめにする
 def _max_tokens() -> int:
-    return _env_int("LLM_MAX_TOKENS", 16000)
+    return env_int("LLM_MAX_TOKENS", 16000)
 
 
 # 出力上限で切れたときに、自動で続きを生成する回数の上限（無限に呼び続けて料金がかさむのを防ぐ）
 def _max_continuations() -> int:
-    return max(0, _env_int("LLM_MAX_CONTINUATIONS", 2))
-
-
-def provider() -> str:
-    """LLM の接続先を決める。キーが無ければデモモード"""
-    p = os.getenv("LLM_PROVIDER")
-    if p:
-        return p
-    if os.getenv("ANTHROPIC_API_KEY"):
-        return "anthropic"
-    return "demo"
+    return max(0, env_int("LLM_MAX_CONTINUATIONS", 2))
 
 
 def _build_model():
-    p = provider()
-    if p == "anthropic":
-        from strands.models.anthropic import AnthropicModel
-
-        return AnthropicModel(
-            client_args={"api_key": os.environ["ANTHROPIC_API_KEY"]},
-            # `or` で既定値：.env に「ANTHROPIC_MODEL_ID=」と空で書かれていても既定モデルを使う
-            model_id=os.getenv("ANTHROPIC_MODEL_ID") or "claude-sonnet-5-5",
-            max_tokens=_max_tokens(),
-        )
-    if p == "bedrock":
-        from strands.models import BedrockModel
-
-        # モデルIDはリージョンで異なる。Bedrock コンソールの「モデルカタログ」で確認して設定する
-        return BedrockModel(
-            model_id=os.environ["BEDROCK_MODEL_ID"],
-            region_name=os.getenv("AWS_REGION", "ap-northeast-1"),
-            max_tokens=_max_tokens(),
-        )
-    raise RuntimeError(f"unknown LLM_PROVIDER: {p}")
+    return build_model(_max_tokens())
 
 
 # セッションごとのエージェント（会話履歴を保持）。フェーズ1はメモリ上に置く

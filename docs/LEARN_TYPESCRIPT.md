@@ -213,6 +213,9 @@ export default async function DashboardPage() {
 | `??=` | 「まだ空（null / undefined）なら代入する」。最初の1回だけ作る、によく使う | `engine.ts` の `getSpeechEngine` |
 | `as unknown as { ... }` | 型定義に無いもの（`window.webkitSpeechRecognition` など）を、形を決めて読む。使いすぎると型チェックの意味がなくなるので最小限に | `lib/speech/recognition.ts` |
 | `as React.CSSProperties` | style に CSS 変数（`--h`）を渡すとき。React の型に無い名前なので、こう書いて通す | `voice-wave.tsx` |
+| 交差型 `A & { ... }` | 既存の型に項目を足した型を作る。ダッシュボードの求人（JobPosting）＋詳しい情報 ＝ JobItem | `lib/types.ts` の `JobItem` |
+| ジェネリック関数 `postSse<E>(...)` | イベントの型だけ変えて、同じ処理（SSE の読み取り）をインタビューと求人で使い回す | `lib/client-api.ts` |
+| `Object.keys(x) as K[]` | `Object.keys` は string[] を返すので、キーの型の配列だと教える | `lib/job-status.ts` |
 | `Record<Theme, VoiceProfile>` | 「Theme の全部の値をキーに持つオブジェクト」。テーマを増やしたのに声の設定を書き忘れると型エラーになる | `voice-profiles.ts` |
 
 ## 練習問題（手を動かして覚える）

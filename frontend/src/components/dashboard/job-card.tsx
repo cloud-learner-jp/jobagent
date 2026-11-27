@@ -11,20 +11,23 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScoreRing } from "./score-ring";
 import { cn } from "@/lib/utils";
+import { JOB_STATUS_LABEL } from "@/lib/job-status";
+import { postJobFeedback } from "@/lib/client-api";
 
 type Feedback = "up" | "down" | null;
-
-const STATUS_LABEL: Record<JobPosting["status"], { text: string; tone: "primary" | "warning" | "neutral" | "success" }> = {
-  new: { text: "新着", tone: "primary" },
-  reviewing: { text: "検討中", tone: "neutral" },
-  drafting: { text: "書類作成中", tone: "warning" },
-  applied: { text: "応募済み", tone: "success" },
-};
 
 export function JobCard({ job }: { job: JobPosting }) {
   // useState<型>(初期値) … [今の値, 値を変える関数] の組が返る
   const [feedback, setFeedback] = useState<Feedback>(null);
-  const status = STATUS_LABEL[job.status];
+  const status = JOB_STATUS_LABEL[job.status];
+
+  // 👍👎 を job_feedback テーブルに保存する（理由は /jobs 画面で書ける）。
+  // 取り消し（もう一度押す）は画面の表示だけ戻す。保存に失敗しても画面は動く（デモデータのときなど）
+  const rate = (r: "up" | "down") => {
+    const next = feedback === r ? null : r;
+    setFeedback(next);
+    if (next) postJobFeedback(job.id, next).catch((e) => console.warn("[job-card] 👍👎を保存できませんでした:", e));
+  };
 
   return (
     <div className="group rounded-xl border border-border bg-white/[0.015] p-4 transition-colors hover:border-border-strong hover:bg-white/[0.03]">
@@ -71,7 +74,7 @@ export function JobCard({ job }: { job: JobPosting }) {
                 size="icon"
                 variant="ghost"
                 aria-label="良い求人"
-                onClick={() => setFeedback(feedback === "up" ? null : "up")}
+                onClick={() => rate("up")}
                 className={cn(feedback === "up" && "bg-success/15 text-success hover:text-success")}
               >
                 <ThumbsUp />
@@ -80,7 +83,7 @@ export function JobCard({ job }: { job: JobPosting }) {
                 size="icon"
                 variant="ghost"
                 aria-label="合わない求人"
-                onClick={() => setFeedback(feedback === "down" ? null : "down")}
+                onClick={() => rate("down")}
                 className={cn(feedback === "down" && "bg-danger/15 text-danger hover:text-danger")}
               >
                 <ThumbsDown />
