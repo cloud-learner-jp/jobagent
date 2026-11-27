@@ -211,6 +211,8 @@ export default async function DashboardPage() {
 | `value is Theme` | 「true を返したら、この値は Theme 型」と TypeScript に教える関数（型ガード） | `lib/theme.ts` の `isTheme` |
 | `interface` と `implements` | 「この形（メソッドの一覧）を持つこと」を決め、クラスがその形を守っているか TypeScript に確かめさせる。中身を差し替えやすくなる | `lib/speech/engine.ts`、`browser-engine.ts` |
 | `??=` | 「まだ空（null / undefined）なら代入する」。最初の1回だけ作る、によく使う | `engine.ts` の `getSpeechEngine` |
+| `as unknown as { ... }` | 型定義に無いもの（`window.webkitSpeechRecognition` など）を、形を決めて読む。使いすぎると型チェックの意味がなくなるので最小限に | `lib/speech/recognition.ts` |
+| `as React.CSSProperties` | style に CSS 変数（`--h`）を渡すとき。React の型に無い名前なので、こう書いて通す | `voice-wave.tsx` |
 | `Record<Theme, VoiceProfile>` | 「Theme の全部の値をキーに持つオブジェクト」。テーマを増やしたのに声の設定を書き忘れると型エラーになる | `voice-profiles.ts` |
 
 ## 練習問題（手を動かして覚える）

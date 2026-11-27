@@ -315,3 +315,19 @@ body {
     box-shadow: 4px 4px 0 0 var(--foreground);
   }
 }
+
+/* ---- 音声入力の波形（voice-wave.tsx）。--h（0〜1）が棒の高さ ---- */
+.voice-wave-bar {
+  height: calc(var(--h, 0.2) * 100%);
+  min-height: 3px;
+  transition: height 0.2s ease;
+  animation: voice-wave 0.8s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+@keyframes voice-wave {
+  from { transform: scaleY(0.35); }
+  to { transform: scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-wave-bar { animation: none; }
+}
