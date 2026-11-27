@@ -46,7 +46,8 @@ export function AgentAvatar({
   const gekiga = theme === "gekiga";
 
   return (
-    <div className={cn("relative shrink-0", className)} style={{ width: size, height: size }}>
+    // data-mood：今の状態（画面の確認やテストで見る）
+    <div data-mood={mood} className={cn("relative shrink-0", className)} style={{ width: size, height: size }}>
       {/* 劇画：鋭い目のときは後ろに集中線 */}
       {gekiga && mood === "sharp" && (
         <motion.div
