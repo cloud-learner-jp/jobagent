@@ -73,9 +73,9 @@ export async function getJobSamples() {
   return getJson<JobSample[]>("/api/jobs/samples", []);
 }
 
-// 希望条件（設定画面）。接続できなければ ok=false（画面で知らせる）
+// 希望条件（/preferences）。接続できなければ ok=false（画面で知らせる）
 export async function getPreferences() {
-  return getJson<Preferences>("/api/settings/preferences", {
+  return getJson<Preferences>("/api/preferences", {
     desiredRoles: [], salaryMin: null, workStyles: [], locations: [], employmentTypes: [], notes: null,
   });
 }

@@ -56,14 +56,14 @@ def get_profile() -> Profile:
         return Profile(name=factdb.profile_name(db))
 
 
-# 希望条件（設定画面）。求人の採点で使う
-@app.get("/api/settings/preferences", response_model=Preferences, response_model_by_alias=True)
+# 希望条件（/preferences）。求人の採点で使う
+@app.get("/api/preferences", response_model=Preferences, response_model_by_alias=True)
 def get_preferences() -> Preferences:
     with SessionLocal() as db:
         return Preferences(**factdb.get_preferences(db))
 
 
-@app.post("/api/settings/preferences", response_model=Preferences, response_model_by_alias=True)
+@app.post("/api/preferences", response_model=Preferences, response_model_by_alias=True)
 def save_preferences(req: Preferences) -> Preferences:
     with SessionLocal() as db:
         try:
