@@ -9,7 +9,7 @@
 """
 from app.db.session import SessionLocal
 from app.services import jobs as job_service
-from app.services.factdb import confidence_summary, interview_progress, profile_name
+from app.services.factdb import confidence_summary, get_preferences, interview_progress, profile_name
 from app.schemas import (
     AccuracyPoint,
     ActivityEvent,
@@ -28,6 +28,7 @@ def build_dashboard() -> DashboardData:
         name = profile_name(db)
         progress = InterviewProgress(**interview_progress(db))
         counts = job_service.count_jobs(db)
+        roles = get_preferences(db)["desired_roles"]
         # おすすめ求人：採点済みの上位3件（一覧は点数の高い順）
         top_jobs = [
             JobPosting.model_validate(job_service.job_to_dict(j))
@@ -35,7 +36,7 @@ def build_dashboard() -> DashboardData:
             if job_service.latest_match(j)
         ][:3]
     return DashboardData(
-        user=User(name=name, target_role="AWSクラウドエンジニア"),
+        user=User(name=name, target_role=roles[0] if roles else None),
         metrics=[
             Metric(label="今日の新着", value=str(counts["today"]), delta=f"全{counts['total']}件", trend="flat", hint="登録した求人"),
             Metric(label="おすすめ", value=str(counts["recommended"]), delta="80点以上", trend="flat", hint="マッチ度"),

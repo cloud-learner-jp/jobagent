@@ -63,7 +63,13 @@ export default async function DashboardPage() {
                 )}
               </h1>
             </div>
-            <Badge tone="primary">目標: {data.user.targetRole}</Badge>
+            {data.user.targetRole ? (
+              <Badge tone="primary">目標: {data.user.targetRole}</Badge>
+            ) : (
+              <Link href="/settings" className="text-xs text-primary underline-offset-2 hover:underline">
+                希望条件を設定する
+              </Link>
+            )}
           </section>
         </FadeIn>
 

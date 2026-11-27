@@ -3,7 +3,7 @@ import type { DashboardData } from "./types";
 // バックエンド未起動時に表示するデモデータ（架空の人物・企業）
 // 型を付けているので、項目の書き漏れや打ち間違いはビルドで弾かれる
 export const mockDashboard: DashboardData = {
-  user: { name: "Taro Yamada", targetRole: "AWSクラウドエンジニア" },
+  user: { name: "Taro Yamada", targetRole: "AWSクラウドエンジニア" }, // 架空の人物
   metrics: [
     { label: "今日の新着", value: "12", delta: "+4", trend: "up", hint: "昨日比" },
     { label: "おすすめ", value: "3", delta: "80点以上", trend: "flat", hint: "マッチ度" },
