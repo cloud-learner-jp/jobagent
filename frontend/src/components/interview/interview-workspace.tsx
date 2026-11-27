@@ -12,8 +12,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCcw, FlaskConical, Cpu } from "lucide-react";
-import type { ChatMessage, FactProject, InterviewEvent, LlmProvider } from "@/lib/types";
-import { fetchFactProjects, streamInterview } from "@/lib/client-api";
+import type { ChatMessage, FactProject, HistoryMessage, InterviewEvent, LlmProvider } from "@/lib/types";
+import { fetchFactProjects, fetchInterviewHistory, streamInterview } from "@/lib/client-api";
+import { readStorage, writeStorage } from "@/lib/storage";
 import { ChatBubble } from "./chat-message";
 import { ChatInput } from "./chat-input";
 import { FactPanel } from "./fact-panel";
@@ -36,6 +37,19 @@ function newId() {
 
 function newSessionId() {
   return `s-${Date.now().toString(36)}-${newId()}`;
+}
+
+// 今の会話の ID を覚えておく場所（ページを再読み込みしても、続きから話せるように）
+const SESSION_KEY = "jobagent.interviewSession";
+
+// 保存した会話を、画面の発言の形にする
+function fromHistory(history: HistoryMessage[]): ChatMessage[] {
+  return history.map((h) =>
+    h.role === "user"
+      ? { id: newId(), role: "user", text: h.text }
+      : { id: newId(), role: "assistant", text: h.text, saved: h.saved, choices: h.choices,
+          activeTool: null, continuing: null, error: null, streaming: false },
+  );
 }
 
 // AI発言（assistant）だけを取り出す型
@@ -73,7 +87,9 @@ export function InterviewWorkspace({
   initialProjects: FactProject[];
   provider: LlmProvider;
 }) {
-  const [sessionId, setSessionId] = useState(newSessionId);
+  // 会話の ID。最初は未定（null）で、前回の続きがあるかを調べてから決める
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [resumed, setResumed] = useState(false); // 前回の会話の続きを表示しているか
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [projects, setProjects] = useState<FactProject[]>(initialProjects);
   const [highlight, setHighlight] = useState<Set<string>>(new Set());
@@ -106,6 +122,7 @@ export function InterviewWorkspace({
 
   const send = useCallback(
     async (text: string) => {
+      if (!sessionId) return;
       setBusy(true);
       if (text !== START) {
         onUserSend();
@@ -164,9 +181,32 @@ export function InterviewWorkspace({
     }
   }, [bubble, theme, animateChat, chatScope]);
 
-  // 画面を開いたら、エージェントから話しかけてもらう（開発時の二重実行を防ぐ）
+  // 画面を開いたら、前回の会話が保存されていれば続きから表示する。無ければ新しい会話にする
   useEffect(() => {
-    if (started.current === sessionId) return;
+    let cancelled = false;
+    void (async () => {
+      const saved = readStorage(SESSION_KEY);
+      const history = saved ? await fetchInterviewHistory(saved) : null;
+      if (cancelled) return;
+      if (saved && history) {
+        started.current = saved; // 続きなので、あいさつ（開始の合図）は送らない
+        setMessages(fromHistory(history));
+        setResumed(true);
+        setSessionId(saved);
+      } else {
+        const id = newSessionId();
+        writeStorage(SESSION_KEY, id);
+        setSessionId(id);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 新しい会話なら、エージェントから話しかけてもらう（開発時の二重実行を防ぐ）
+  useEffect(() => {
+    if (!sessionId || started.current === sessionId) return;
     started.current = sessionId;
     void send(START);
   }, [sessionId, send]);
@@ -179,7 +219,10 @@ export function InterviewWorkspace({
   const restart = () => {
     speech.cancel();
     setMessages([]);
-    setSessionId(newSessionId());
+    setResumed(false);
+    const id = newSessionId();
+    writeStorage(SESSION_KEY, id);
+    setSessionId(id);
   };
 
   return (
@@ -221,6 +264,11 @@ export function InterviewWorkspace({
 
         <div ref={scrollRef} className="relative flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl space-y-6 px-6 py-8">
+            {resumed && (
+              <p className="text-center text-[11px] text-muted-foreground">
+                前回の会話の続きです。最初からやり直すときは「新しいセッション」を押してください
+              </p>
+            )}
             {messages.map((m, i) => (
               <ChatBubble
                 key={m.id}
