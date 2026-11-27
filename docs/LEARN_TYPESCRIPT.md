@@ -216,6 +216,8 @@ export default async function DashboardPage() {
 | 交差型 `A & { ... }` | 既存の型に項目を足した型を作る。ダッシュボードの求人（JobPosting）＋詳しい情報 ＝ JobItem | `lib/types.ts` の `JobItem` |
 | ジェネリック関数 `postSse<E>(...)` | イベントの型だけ変えて、同じ処理（SSE の読み取り）をインタビューと求人で使い回す | `lib/client-api.ts` |
 | `Object.keys(x) as K[]` | `Object.keys` は string[] を返すので、キーの型の配列だと教える | `lib/job-status.ts` |
+| `<K extends keyof T>(key: K, value: T[K])` | 「T のどの項目でも、その項目に合う型の値で」更新できる関数。項目名の打ち間違いや型違いをエラーにできる | `preferences-form.tsx` の `set` |
+| `useRef` の値と型の絞り込み | `ref.current = "none"` の直後に `await` しても、TypeScript は値が変わらないと思い込む。関数で読むと避けられる | `jobs-workspace.tsx` の `readOutcome` |
 | `Record<Theme, VoiceProfile>` | 「Theme の全部の値をキーに持つオブジェクト」。テーマを増やしたのに声の設定を書き忘れると型エラーになる | `voice-profiles.ts` |
 
 ## 練習問題（手を動かして覚える）

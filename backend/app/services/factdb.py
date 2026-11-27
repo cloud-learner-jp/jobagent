@@ -514,9 +514,77 @@ def resolve_fact_refs(
     return out
 
 
-def desired_conditions(db: Session) -> dict:
-    """プロフィールの希望職種・希望条件（未登録なら空）"""
+# ------------------------------------------------------------
+# 希望条件（設定画面で入力。求人の採点だけに使い、応募書類には使わない）
+# ------------------------------------------------------------
+WORK_STYLES = ("フルリモート", "リモート併用", "出社")
+EMPLOYMENT_PREFS = ("正社員", "契約社員", "業務委託", "派遣")
+
+
+def _clean_list(values, *, limit: int = 10, max_len: int = 50, allowed: Optional[tuple[str, ...]] = None) -> list[str]:
+    out: list[str] = []
+    for v in values or []:
+        v = str(v).strip()[:max_len]
+        if not v or v in out or (allowed and v not in allowed):
+            continue
+        out.append(v)
+    return out[:limit]
+
+
+def get_preferences(db: Session) -> dict:
+    """希望条件。未登録の項目は空"""
     p = db.scalar(select(Profile).order_by(Profile.id))
-    if not p:
+    cond = (p.desired_conditions or {}) if p else {}
+    return {
+        "desired_roles": (p.desired_roles or []) if p else [],
+        "salary_min": cond.get("salary_min"),
+        "work_styles": cond.get("work_styles", []),
+        "locations": cond.get("locations", []),
+        "employment_types": cond.get("employment_types", []),
+        "notes": cond.get("notes"),
+    }
+
+
+def save_preferences(
+    db: Session,
+    *,
+    desired_roles: list[str],
+    salary_min: Optional[int],
+    work_styles: list[str],
+    locations: list[str],
+    employment_types: list[str],
+    notes: Optional[str],
+) -> dict:
+    """希望条件を保存する（プロフィールが無ければ、名前は空のまま作る）"""
+    if salary_min is not None and not 0 < int(salary_min) < 10000:
+        raise FactDbError("年収の下限は 1〜9999 万円で入力してください")
+    p = db.scalar(select(Profile).order_by(Profile.id))
+    if p is None:
+        p = Profile(name="")
+        db.add(p)
+    p.desired_roles = _clean_list(desired_roles)
+    p.desired_conditions = {
+        "salary_min": int(salary_min) if salary_min is not None else None,
+        "work_styles": _clean_list(work_styles, allowed=WORK_STYLES),
+        "locations": _clean_list(locations),
+        "employment_types": _clean_list(employment_types, allowed=EMPLOYMENT_PREFS),
+        "notes": (notes or "").strip()[:500] or None,
+    }
+    db.commit()
+    return get_preferences(db)
+
+
+def has_preferences(prefs: dict) -> bool:
+    return any(v not in (None, "", []) for v in prefs.values())
+
+
+def desired_conditions(db: Session) -> dict:
+    """採点のプロンプトに渡す希望条件（日本語の見出し付き）。未登録なら空"""
+    prefs = get_preferences(db)
+    if not has_preferences(prefs):
         return {}
-    return {"roles": p.desired_roles or [], "conditions": p.desired_conditions or {}}
+    labels = {
+        "desired_roles": "希望職種", "salary_min": "年収の下限（万円）", "work_styles": "受け入れられる働き方",
+        "locations": "希望勤務地", "employment_types": "希望の雇用形態", "notes": "重視すること・避けたいこと",
+    }
+    return {labels[k]: v for k, v in prefs.items() if v not in (None, "", [])}
