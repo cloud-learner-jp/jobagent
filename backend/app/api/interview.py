@@ -49,7 +49,8 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     return StreamingResponse(
         sse(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        # no-transform：途中の中継（Next.js の rewrite など）に圧縮させない。圧縮されると、たまるまで届かない
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
 
 
