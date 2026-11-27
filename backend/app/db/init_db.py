@@ -5,7 +5,7 @@
 """
 from sqlalchemy import text
 
-from app.db.migrations import migrate_field_labels
+from app.db.migrations import add_missing_columns, migrate_field_labels
 from app.db.models import Base
 from app.db.session import get_engine
 
@@ -35,6 +35,8 @@ VIEWS = {
 def init_db() -> None:
     engine = get_engine()
     Base.metadata.create_all(engine)
+    for col in add_missing_columns(engine):  # あとから足した列を、既存の表に足す
+        print(f"added column: {col}")
     with engine.begin() as conn:
         for name, sql in VIEWS.items():
             conn.execute(text(f"DROP VIEW IF EXISTS {name}"))

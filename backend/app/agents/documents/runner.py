@@ -5,7 +5,13 @@
 事実確認で外す文が無く、採用担当役が満足したら、その時点で終わる。
 最後の往復でも残った「要修正・削除」の文は、仕上がりから外す（DB に無いことを書類に残さない）。
 
+企業の公式サイトの URL（または貼り付けた本文）があれば、最初に②解析担当が「求める人物像」を整理する（LLM 1回。
+同じ URL は7日間使い回す）。読めなかったときは、企業研究なしで書く。
+
 画面（SSE）に送るイベント:
+  {"type": "status", "agent": "parser", "round": 0, "message": "..."}   … 企業研究の進み具合
+  {"type": "company", "company": {...}}                       … 整理した企業の情報（schemas.CompanyInfo の形）
+  {"type": "notice", "message": "..."}                        … 企業のページを読めなかった など（続けて書く）
   {"type": "status", "agent": "writer"|"fact_checker"|"recruiter", "round": 1, "message": "..."}
   {"type": "draft", "round": 1, "sections": [...]}          … 原稿（文ごとに ID と根拠）
   {"type": "check", "round": 1, "checks": [...], "rejected": 2}  … 事実確認の結果
@@ -23,8 +29,9 @@ from pydantic import BaseModel, Field
 from app.agents.documents import prompts
 from app.agents.llm import build_model, env_int, model_name, provider
 from app.db.session import SessionLocal
-from app.schemas import DocumentItem
-from app.services import documents, factdb, jobs
+from app.db.models import CompanyProfile
+from app.schemas import CompanyInfo, DocumentItem
+from app.services import company, documents, factdb, jobs
 
 
 # ---- LLM に返してもらう形 ----
@@ -73,8 +80,19 @@ class Review(BaseModel):
     comments: list[ReviewComment] = Field(default_factory=list, description="多くても5つ")
 
 
-# ---- 3役（本物の LLM とデモの台本で、同じ形にする） ----
+class CompanyAnalysis(BaseModel):
+    """企業研究（公式サイトの本文の整理）"""
+
+    company: str = Field("", description="会社名")
+    business: str = Field("", description="事業の内容（60文字程度）")
+    ideal_candidate: list[str] = Field(default_factory=list, description="求める人物像（多くても6つ）")
+    values: list[str] = Field(default_factory=list, description="価値観・行動指針（多くても6つ）")
+    keywords: list[str] = Field(default_factory=list, description="書類で使うと響きそうな言葉（多くても8つ）")
+
+
+# ---- 3役＋企業研究（本物の LLM とデモの台本で、同じ形にする） ----
 class Agents(Protocol):
+    async def analyze(self, message: str, ctx: dict) -> CompanyAnalysis: ...
     async def write(self, message: str, ctx: dict) -> Draft: ...
     async def check(self, message: str, ctx: dict) -> CheckResult: ...
     async def review(self, message: str, ctx: dict) -> Review: ...
@@ -94,6 +112,9 @@ async def _structured(output_model, system: str, message: str, max_tokens: int):
 
 
 class LlmAgents:
+    async def analyze(self, message: str, ctx: dict) -> CompanyAnalysis:
+        return await _structured(CompanyAnalysis, prompts.ANALYZER_SYSTEM, message, env_int("ANALYZER_MAX_TOKENS", 1500))
+
     async def write(self, message: str, ctx: dict) -> Draft:
         return await _structured(Draft, prompts.WRITER_SYSTEM, message, env_int("DOCUMENT_MAX_TOKENS", 8000))
 
@@ -162,6 +183,42 @@ def _plain(numbered: list[dict]) -> list[dict]:
                            for s in sec["sentences"]]} for sec in numbered]
 
 
+async def _research(doc_id: str, agents: Agents, ctx: dict) -> AsyncIterator[dict]:
+    """企業研究：公式サイトを1ページ読み（または貼り付けた本文を使い）、求める人物像を整理して書類に紐づける。
+    結果は ctx["company"] に入れる。読めなければ notice を流して、企業研究なしで続ける"""
+    with SessionLocal() as db:
+        doc = documents.get_document(db, doc_id)
+        url, profile_id = doc.company_url, doc.company_profile_id
+    if not url and not profile_id:
+        return
+    yield {"type": "status", "agent": "parser", "round": 0,
+           "message": "企業の公式サイトを読んでいます" if url and not profile_id else "企業の情報を読んでいます"}
+    try:
+        with SessionLocal() as db:
+            row = db.get(CompanyProfile, profile_id) if profile_id else company.cached(db, url)
+            row_id = row.id if row else None
+        if row_id is None:
+            _, title, text = await company.fetch_page(url)  # 1ページだけ。リンクはたどらない
+            with SessionLocal() as db:
+                row_id = company.save_page(db, url=url, title=title, text=text).id
+        with SessionLocal() as db:
+            row = db.get(CompanyProfile, row_id)
+            if not row.profile:
+                yield {"type": "status", "agent": "parser", "round": 0, "message": "求める人物像を整理しています"}
+                analysis = await agents.analyze(
+                    prompts.build_analyzer_message(url=row.url, title=row.page_title, text=row.text),
+                    {**ctx, "page_text": row.text, "page_title": row.page_title})
+                company.save_analysis(db, row, analysis.model_dump(), model_name())
+            doc = documents.get_document(db, doc_id)
+            doc.company_profile_id = row.id
+            db.commit()
+            ctx["company"] = {"ref": f"company:{row.id}", "profile": row.profile, "row_id": row.id}
+            info = CompanyInfo.model_validate(company.profile_to_dict(row))
+        yield {"type": "company", "company": info.model_dump(mode="json", by_alias=True)}
+    except company.CompanyError as e:
+        yield {"type": "notice", "message": f"{e}（今回は企業研究なしで書きます）"}
+
+
 async def write_document(doc_id: str, agents: Optional[Agents] = None,
                          max_rounds: Optional[int] = None) -> AsyncIterator[dict]:
     """書類を作って保存し、掛け合いの様子をイベントで流す"""
@@ -177,12 +234,18 @@ async def write_document(doc_id: str, agents: Optional[Agents] = None,
                 job = {"id": j.id, "title": j.title, "company": j.company, "summary": j.summary,
                        "required_skills": j.required_skills, "preferred_skills": j.preferred_skills,
                        "raw_text": j.raw_text}
-                facts = documents.document_facts(db, j)
-            else:
-                facts = documents.document_facts(db)
             projects = [factdb.project_to_dict(p) for p in factdb.list_projects(db)]
         # 3役に渡す材料（デモの台本は、プロンプトの文字列ではなくこちらを見て動く）
-        ctx = {"kind": kind, "role": role, "job": job, "facts": facts, "projects": projects}
+        ctx = {"kind": kind, "role": role, "job": job, "projects": projects, "company": None}
+
+        async for ev in _research(doc_id, agents, ctx):
+            yield ev
+        with SessionLocal() as db:
+            j = jobs.get_job(db, job["id"]) if job else None
+            row = db.get(CompanyProfile, ctx["company"]["row_id"]) if ctx["company"] else None
+            facts = documents.document_facts(db, j, row)
+        ctx["facts"] = facts
+        company_ctx = ctx["company"]
 
         previous, feedback = None, None
         numbered, verdicts = [], {}
@@ -190,7 +253,8 @@ async def write_document(doc_id: str, agents: Optional[Agents] = None,
             msg = "原稿を書いています" if rnd == 1 else f"指摘を反映して書き直しています（{rnd}回目）"
             yield {"type": "status", "agent": "writer", "round": rnd, "message": msg}
             draft = await agents.write(prompts.build_writer_message(
-                kind=kind, facts=facts, job=job, role=role, previous=previous, feedback=feedback), ctx)
+                kind=kind, facts=facts, job=job, role=role, previous=previous, feedback=feedback,
+                company=company_ctx), ctx)
             numbered, _ = _numbered(draft, facts)
             yield {"type": "draft", "round": rnd, "sections": numbered}
 
@@ -206,7 +270,7 @@ async def write_document(doc_id: str, agents: Optional[Agents] = None,
 
             yield {"type": "status", "agent": "recruiter", "round": rnd, "message": "採用担当の目線で読んでいます"}
             review = await agents.review(prompts.build_reviewer_message(
-                kind=kind, sections=numbered, facts=facts, job=job, role=role), ctx)
+                kind=kind, sections=numbered, facts=facts, job=job, role=role, company=company_ctx), ctx)
             yield {"type": "review", "round": rnd, "satisfied": review.satisfied,
                    "verdictLine": review.verdict_line, "comments": [c.model_dump() for c in review.comments]}
 
