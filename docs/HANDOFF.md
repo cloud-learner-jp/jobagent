@@ -273,8 +273,8 @@ claude.ai のチャットで設計・実装してきた内容を、Claude Code �
 - エンジンは差し替え式：`lib/speech/engine.ts` の `SpeechEngine`。今はブラウザ版（`browser-engine.ts`、Web Speech API）
   - **Polly にするとき**：バックエンドに `/api/tts`（Polly の SynthesizeSpeech → mp3）を作り、同じ形の `PollyEngine` を作って
     `getSpeechEngine()` で返すものを変える。声は `voice-profiles.ts` の `pollyVoiceId`（シンプル Kazuha / 劇画 Takumi）。認証は IAM ロールでバックエンドだけが持つ
-- 声の設定：`voice-profiles.ts`。シンプル＝高め（pitch 1.25・速さ 1.2）、劇画＝低く・落ち着いた速さ（pitch 0.55・速さ 1.0）。
-  最初は 1.05 / 0.82 だったが、オーナーの確認で遅いとのことで上げた（PR: feature/voice-conversation）
+- 声の設定：`voice-profiles.ts`。シンプル＝高め（pitch 1.25・速さ 1.2）、劇画＝低く（pitch 0.55・速さ 1.2）。
+  最初は 1.05 / 0.82 だったが、オーナーの確認で遅いとのことで上げた（PR: feature/voice-conversation, fix/gekiga-voice-rate）
   声は名前の候補から選ぶ（Edge なら七海／圭太の自然な声。ネット接続が必要）。見つからなければ端末の日本語の声
 - 流れてくる文章を「。！？改行」で区切って1文ずつ読む（`use-speech-stream.ts`、`lib/speech/text.ts`）。Markdown の記号と URL は読まない
 - 音声ありのときは、口パクを文字の到着ではなく「声が出ている間」に合わせる（`useAvatarReactions({ voiceDriven })` の `setSpeaking`）
