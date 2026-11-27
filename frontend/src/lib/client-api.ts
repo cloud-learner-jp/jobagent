@@ -11,24 +11,28 @@
  *   data: {"type":"text","delta":"こんに"}\n\n
  *   data: {"type":"text","delta":"ちは"}\n\n
  */
-import type { FactProject, InterviewEvent } from "./types";
+import type { FactProject, InterviewEvent, JobEvent, JobItem, JobStatus } from "./types";
 
-export async function streamInterview(
-  sessionId: string,
-  message: string,
-  onEvent: (ev: InterviewEvent) => void, // イベントが届くたびに呼ばれる関数
-  signal?: AbortSignal, // 途中で止めたいとき用
+/**
+ * POST して、SSE のイベントを1つずつ onEvent に渡す（インタビュー・求人の採点で共通）
+ * 【TypeScript基本】ジェネリクス <E>：どの種類のイベントでも使える関数にする
+ */
+async function postSse<E>(
+  path: string,
+  body: unknown,
+  onEvent: (ev: E) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   // 相対パス /api/... は next.config.ts の rewrites で FastAPI に転送される
-  const res = await fetch("/api/interview/chat", {
+  const res = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sessionId, message }),
+    body: JSON.stringify(body),
     signal,
   });
 
   if (!res.ok || !res.body) {
-    throw new Error(`API error: ${res.status}`);
+    throw new Error(await errorMessage(res));
   }
 
   const reader = res.body.getReader();
@@ -47,9 +51,58 @@ export async function streamInterview(
       buffer = buffer.slice(sep + 2);
       const line = chunk.split("\n").find((l) => l.startsWith("data: "));
       if (!line) continue;
-      onEvent(JSON.parse(line.slice(6)) as InterviewEvent);
+      onEvent(JSON.parse(line.slice(6)) as E);
     }
   }
+}
+
+// FastAPI のエラー（{"detail": "..."}）から、画面に出す文を取り出す
+async function errorMessage(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { detail?: unknown };
+    if (typeof body.detail === "string") return body.detail;
+  } catch {
+    // JSON でなければ、番号だけ出す
+  }
+  return `API error: ${res.status}`;
+}
+
+export function streamInterview(
+  sessionId: string,
+  message: string,
+  onEvent: (ev: InterviewEvent) => void, // イベントが届くたびに呼ばれる関数
+  signal?: AbortSignal, // 途中で止めたいとき用
+): Promise<void> {
+  return postSse<InterviewEvent>("/api/interview/chat", { sessionId, message }, onEvent, signal);
+}
+
+// ── 求人（/jobs） ─────────────────────────────────
+/** 求人の本文を登録して採点する（進み具合を onEvent で受け取る） */
+export function streamCreateJob(rawText: string, onEvent: (ev: JobEvent) => void): Promise<void> {
+  return postSse<JobEvent>("/api/jobs", { rawText }, onEvent);
+}
+
+/** 採点し直す */
+export function streamRescoreJob(jobId: string, onEvent: (ev: JobEvent) => void): Promise<void> {
+  return postSse<JobEvent>(`/api/jobs/${encodeURIComponent(jobId)}/score`, {}, onEvent);
+}
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  return (await res.json()) as T;
+}
+
+export function postJobFeedback(jobId: string, rating: "up" | "down", reason?: string): Promise<JobItem> {
+  return postJson<JobItem>(`/api/jobs/${encodeURIComponent(jobId)}/feedback`, { rating, reason: reason || null });
+}
+
+export function postJobStatus(jobId: string, status: JobStatus): Promise<JobItem> {
+  return postJson<JobItem>(`/api/jobs/${encodeURIComponent(jobId)}/status`, { status });
 }
 
 export async function fetchFactProjects(): Promise<FactProject[]> {
