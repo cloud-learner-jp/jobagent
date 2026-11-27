@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Optional
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from app.db.models import (
     CONFIDENCE,
@@ -25,7 +25,9 @@ from app.db.models import (
     TOOL_CATEGORY,
     Achievement,
     Episode,
+    FieldLabel,
     InterviewLog,
+    LabelChange,
     Learning,
     Profile,
     Project,
@@ -38,6 +40,119 @@ CONF_LABEL = {"confirmed": "確定", "recalled": "想起", "estimated": "推定"
 
 # 確からしさの低い順。比べるときに使う（「迷ったら低い方」のルール、ラベルを下げない判定など）
 _CONF_RANK = {"estimated": 0, "recalled": 1, "confirmed": 2}
+
+
+# ------------------------------------------------------------
+# 項目ごとのラベルと、ラベル変更の記録
+# ------------------------------------------------------------
+# プロジェクトの項目名（field_labels.field）。期間は start_ym / end_ym をまとめて "period" と呼ぶ
+PROJECT_FIELDS = ("period", "company", "client_industry", "employment_type", "role", "team_size", "summary")
+
+
+def trigger_for(source: Optional[str], *, force: bool = False) -> str:
+    """情報源から、ラベルが変わったきっかけの種類を決める"""
+    if force:
+        return "manual"
+    return {"document": "document", "ai_suggested": "choice", "memory": "user_statement"}.get(source or "", "system")
+
+
+def _latest_answer_log_id(db: Session, session_id: Optional[str]) -> Optional[int]:
+    """インタビュー中なら、直前に本人が答えた質問の履歴 ID（ラベル変更のきっかけとして紐づける）"""
+    if not session_id:
+        return None
+    return db.scalar(
+        select(InterviewLog.id)
+        .where(InterviewLog.session_id == session_id, InterviewLog.user_answer.is_not(None))
+        .order_by(InterviewLog.id.desc())
+        .limit(1)
+    )
+
+
+def log_label_change(
+    db: Session, *, entity_type: str, entity_id: str, field: Optional[str] = None,
+    old_confidence: Optional[str] = None, new_confidence: Optional[str] = None,
+    old_source: Optional[str] = None, new_source: Optional[str] = None,
+    old_approximate: Optional[bool] = None, new_approximate: Optional[bool] = None,
+    trigger: str = "system", session_id: Optional[str] = None, note: Optional[str] = None,
+) -> Optional[LabelChange]:
+    """ラベルの変更を1件記録する（何も変わっていなければ記録しない）。commit は呼び出し側"""
+    if (old_confidence, old_source, old_approximate) == (new_confidence, new_source, new_approximate):
+        return None
+    change = LabelChange(
+        entity_type=entity_type, entity_id=str(entity_id), field=field,
+        old_confidence=old_confidence, new_confidence=new_confidence,
+        old_source=old_source, new_source=new_source,
+        old_approximate=old_approximate, new_approximate=new_approximate,
+        trigger=trigger, session_id=session_id,
+        interview_log_id=_latest_answer_log_id(db, session_id), note=note,
+    )
+    db.add(change)
+    return change
+
+
+def get_field_labels(db: Session, entity_type: str, entity_ids: list) -> dict[str, dict[str, FieldLabel]]:
+    """{entity_id: {field: FieldLabel}}。項目ごとのラベルが無い事実は入らない"""
+    if not entity_ids:
+        return {}
+    rows = db.scalars(
+        select(FieldLabel).where(
+            FieldLabel.entity_type == entity_type, FieldLabel.entity_id.in_([str(i) for i in entity_ids])
+        )
+    )
+    out: dict[str, dict[str, FieldLabel]] = {}
+    for r in rows:
+        out.setdefault(r.entity_id, {})[r.field] = r
+    return out
+
+
+def set_field_label(
+    db: Session, *, entity_type: str, entity_id: str, field: str, overall: str,
+    confidence: Optional[str] = None, approximate: Optional[bool] = None, source: Optional[str] = None,
+    force: bool = False, session_id: Optional[str] = None,
+) -> Optional[FieldLabel]:
+    """1つの項目のラベルを付ける。commit は呼び出し側。
+
+    - overall：その事実全体のラベル。項目のラベルが全体と同じで概数でもなければ、行は持たない（消す）
+    - 一度付けた項目のラベルは下げない（全体のラベルと同じルール）。直したいときは force=True
+    - 変わったら label_changes に記録する
+    """
+    _check(confidence, CONFIDENCE, "confidence")
+    entity_id = str(entity_id)
+    row = db.scalar(select(FieldLabel).where(
+        FieldLabel.entity_type == entity_type, FieldLabel.entity_id == entity_id, FieldLabel.field == field))
+    old_conf = row.confidence if row else overall
+    old_approx = bool(row.approximate) if row else False
+    new_conf = old_conf
+    if confidence:
+        lowering = _CONF_RANK[confidence] < _CONF_RANK[old_conf]
+        # 行がまだ無い（全体のラベルを引き継いでいる）なら、低いラベルも付けてよい（それがこの仕組みの目的）
+        if not lowering or force or row is None:
+            new_conf = confidence
+    new_approx = old_approx if approximate is None else bool(approximate)
+
+    log_label_change(
+        db, entity_type=entity_type, entity_id=entity_id, field=field,
+        old_confidence=old_conf, new_confidence=new_conf,
+        old_approximate=old_approx, new_approximate=new_approx,
+        trigger=trigger_for(source, force=force), session_id=session_id,
+    )
+    if new_conf == overall and not new_approx:
+        if row is not None:
+            db.delete(row)  # 全体と同じになったので、項目ごとの行はいらない
+        return None
+    if row is None:
+        row = FieldLabel(entity_type=entity_type, entity_id=entity_id, field=field)
+        db.add(row)
+    row.confidence, row.approximate = new_conf, new_approx
+    if source:
+        row.source = source
+    return row
+
+
+def effective_confidence(labels: dict, field: str, overall: str) -> str:
+    """項目のラベル（無ければ全体のラベル）"""
+    fl = labels.get(field)
+    return fl.confidence if fl else overall
 
 
 class FactDbError(ValueError):
@@ -86,6 +201,7 @@ def upsert_project(
     confidence: Optional[str] = None,
     source: Optional[str] = None,
     force: bool = False,
+    session_id: Optional[str] = None,
 ) -> Project:
     """プロジェクトを新規作成、または project_id を指定して更新する。
 
@@ -93,7 +209,9 @@ def upsert_project(
       - 渡された項目（空でないもの）だけを書き換える。
       - プロジェクト全体の confidence は **下げない**（上げるのは可）。
         低いラベルが渡されたら、それは「今回渡した項目があいまい」という意味なので、
-        項目ごとの欄に回す：期間 → period_confidence、人数が推定 → team_size_is_estimate。
+        今回渡した項目それぞれに、項目ごとのラベル（field_labels）として付ける。
+      - period_confidence（期間のラベル）・team_size_is_estimate（人数が概数）も field_labels に入れる。
+      - ラベルが変わったら label_changes に記録する（session_id があれば、直前の回答に紐づける）。
       - source（最初に何から登録したか）は変えない。
       - 本当に全体を下げたい／source を直したいとき（オーナーの手動修正など）は force=True。
         エージェントのツールからは force を渡さない。
@@ -103,38 +221,58 @@ def upsert_project(
     _check(confidence, CONFIDENCE, "confidence")
     _check(source, SOURCE, "source")
 
-    period_given = bool(start_ym or end_ym)
+    # 今回渡された項目（あいまいなら、項目ごとのラベルを付ける対象）
+    given = {
+        "period": bool(start_ym or end_ym), "company": bool(company), "client_industry": bool(client_industry),
+        "employment_type": bool(employment_type), "role": bool(role), "team_size": bool(team_size),
+        "summary": bool(summary),
+    }
+    field_conf: dict[str, str] = {}  # 項目 → その項目に付けるラベル
+    label_source = source  # 項目ごとのラベルの情報源（更新時は全体の source を変えないので、別に覚えておく）
 
     if project_id:
         p = _require_project(db, project_id)
         if confidence and not force and _CONF_RANK[confidence] < _CONF_RANK[p.confidence]:
-            # 全体のラベルは据え置き、あいまいさは項目ごとの欄に残す（情報を捨てない）
-            if period_given and not period_confidence:
-                period_confidence = confidence
-            if team_size and team_size_is_estimate is None and confidence == "estimated":
-                team_size_is_estimate = True
+            # 全体のラベルは据え置き、あいまいさは今回渡した項目ごとに残す（情報を捨てない）
+            field_conf = {f: confidence for f, g in given.items() if g}
             confidence = None
+        elif confidence and confidence != p.confidence:
+            log_label_change(
+                db, entity_type="project", entity_id=p.id,
+                old_confidence=p.confidence, new_confidence=confidence,
+                old_source=p.source, new_source=source if force and source else p.source,
+                trigger=trigger_for(source, force=force), session_id=session_id,
+            )
         if not force:
             source = None
     else:
         if not title:
             raise FactDbError("新しいプロジェクトには title が必要です")
-        p = Project(id=_next_project_id(db), title=title)
+        p = Project(id=_next_project_id(db), title=title, confidence=confidence or "confirmed")
         db.add(p)
-        # 新規作成で期間のラベルが無ければ、全体のラベルに合わせる（推定のプロジェクトの期間が「確定」にならないように）
-        if period_given and not period_confidence:
-            period_confidence = confidence or "confirmed"
+
+    if given["period"] and period_confidence:
+        field_conf["period"] = period_confidence
 
     fields = dict(
         title=title, company=company, client_industry=client_industry,
         employment_type=employment_type, start_ym=start_ym, end_ym=end_ym,
-        period_confidence=period_confidence, role=role, team_size=team_size,
-        team_size_is_estimate=team_size_is_estimate, summary=summary,
+        role=role, team_size=team_size, summary=summary,
         confidence=confidence, source=source,
     )
     for k, v in fields.items():
         if v is not None and v != "":
             setattr(p, k, v)
+    db.flush()
+
+    # 項目ごとのラベル（期間・人数など）。全体と同じなら行は作られない
+    approx = {"team_size": True} if team_size and team_size_is_estimate else {}
+    for f in sorted(set(field_conf) | set(approx)):
+        set_field_label(
+            db, entity_type="project", entity_id=p.id, field=f, overall=p.confidence,
+            confidence=field_conf.get(f), approximate=approx.get(f), source=label_source,
+            force=force, session_id=session_id,
+        )
     db.commit()
     return p
 
@@ -167,12 +305,21 @@ def add_task(
     return t
 
 
-def update_task(db: Session, *, task_id: int, **changes) -> Task:
+def update_task(db: Session, *, task_id: int, session_id: Optional[str] = None, **changes) -> Task:
     t = db.get(Task, task_id)
     if t is None:
         raise FactDbError(f"作業 {task_id} は存在しません")
     checks = {"phase": PHASE, "ownership": OWNERSHIP, "initiative": INITIATIVE,
               "confidence": CONFIDENCE, "source": SOURCE}
+    # ラベルが変わるなら記録する（例：推定 → 資料で確認して確定）
+    new_conf = changes.get("confidence") or t.confidence
+    new_src = changes.get("source") or t.source
+    if new_conf in _CONF_RANK and new_src in SOURCE:
+        log_label_change(
+            db, entity_type="task", entity_id=str(t.id), old_confidence=t.confidence, new_confidence=new_conf,
+            old_source=t.source, new_source=new_src, trigger=trigger_for(changes.get("source") or None),
+            session_id=session_id,
+        )
     for k, v in changes.items():
         if v is None or v == "":
             continue
@@ -193,6 +340,7 @@ def add_tool_usage(
     depth: Optional[str] = None,
     confidence: str = "confirmed",
     source: str = "memory",
+    session_id: Optional[str] = None,
 ) -> ProjectTool:
     _require_project(db, project_id)
     _check(category, TOOL_CATEGORY, "category")
@@ -205,6 +353,14 @@ def add_tool_usage(
     if pt is None:
         pt = ProjectTool(project_id=project_id, tool_id=tool.id)
         db.add(pt)
+    else:
+        # 記録済みのツールを、別のラベルで保存し直した（例：想起 → 資料で確認して確定）
+        log_label_change(
+            db, entity_type="project_tool", entity_id=f"{project_id}:{tool.id}",
+            old_confidence=pt.confidence, new_confidence=_check(confidence, CONFIDENCE, "confidence") or "confirmed",
+            old_source=pt.source, new_source=_check(source, SOURCE, "source") or "memory",
+            trigger=trigger_for(source or "memory"), session_id=session_id,
+        )
     pt.usage_detail = usage_detail or pt.usage_detail
     pt.depth = _check(depth, DEPTH, "depth") or pt.depth
     pt.confidence = _check(confidence, CONFIDENCE, "confidence") or "confirmed"
@@ -325,7 +481,14 @@ def list_projects(db: Session) -> list[Project]:
     )
 
 
+def _project_labels(p: Project) -> dict:
+    """そのプロジェクトの項目ごとのラベル {field: FieldLabel}"""
+    db = object_session(p)
+    return get_field_labels(db, "project", [p.id]).get(p.id, {}) if db else {}
+
+
 def project_to_dict(p: Project) -> dict:
+    labels = _project_labels(p)
     return {
         "id": p.id,
         "title": p.title,
@@ -333,7 +496,12 @@ def project_to_dict(p: Project) -> dict:
         "employmentType": p.employment_type,
         "startYm": p.start_ym,
         "endYm": p.end_ym,
-        "periodConfidence": p.period_confidence,
+        # 期間のラベル（項目ごとのラベルが無ければ全体のラベル）。期間が未入力なら None
+        "periodConfidence": effective_confidence(labels, "period", p.confidence) if p.start_ym else None,
+        # 全体と違う項目だけ（例：{"teamSize": {"confidence": "confirmed", "approximate": true}}）
+        "fieldLabels": {
+            _camel(f): {"confidence": fl.confidence, "approximate": bool(fl.approximate)} for f, fl in labels.items()
+        },
         "role": p.role,
         "teamSize": p.team_size,
         "confidence": p.confidence,
@@ -440,11 +608,29 @@ FACT_KIND_LEARNING = "learning"
 FACT_KIND_VAGUE = "vague"
 
 
-def _period(p: Project) -> str:
+def _camel(name: str) -> str:
+    head, *rest = name.split("_")
+    return head + "".join(w.capitalize() for w in rest)
+
+
+def _period(p: Project, labels: dict) -> str:
     if not p.start_ym:
         return "期間不明"
     s = f"{p.start_ym}〜{p.end_ym or '現在'}"
-    return s if p.period_confidence in USABLE else f"{s}（期間は推定）"
+    return s if effective_confidence(labels, "period", p.confidence) in USABLE else f"{s}（期間は推定）"
+
+
+def _team(p: Project, labels: dict) -> str:
+    if not p.team_size:
+        return ""
+    fl = labels.get("team_size")
+    if fl and fl.confidence not in USABLE:
+        note = "（推定）"
+    elif fl and fl.approximate:
+        note = "（概数）"
+    else:
+        note = ""
+    return f"・{p.team_size}名{note}"
 
 
 def matching_facts(db: Session) -> list[dict]:
@@ -454,14 +640,17 @@ def matching_facts(db: Session) -> list[dict]:
     推定（estimated）の事実は kind=vague で返す（根拠には使わせない）。
     """
     facts: list[dict] = []
-    for p in list_projects(db):
+    projects = list_projects(db)
+    all_labels = get_field_labels(db, "project", [p.id for p in projects])
+    for p in projects:
         head = f"{p.id} {p.title}"
+        labels = all_labels.get(p.id, {})
         if p.confidence in USABLE:
-            team = f"・{p.team_size}名{'（推定）' if p.team_size_is_estimate else ''}" if p.team_size else ""
+            team = _team(p, labels)
             facts.append({
                 "ref": f"proj:{p.id}", "kind": FACT_KIND_USABLE, "project": p.id,
                 "label": f"{p.id} プロジェクト",
-                "text": f"{head}（{p.employment_type or '雇用形態不明'}・{_period(p)}・役割:{p.role or '不明'}{team}）",
+                "text": f"{head}（{p.employment_type or '雇用形態不明'}・{_period(p, labels)}・役割:{p.role or '不明'}{team}）",
             })
         for t in p.tasks:
             detail = "・".join(x for x in (t.phase, t.ownership, t.initiative) if x)

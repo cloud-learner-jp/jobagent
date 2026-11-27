@@ -236,6 +236,9 @@ export type FactAchievement = {
   confidence: Confidence;
 };
 
+// 項目ごとのラベル（全体のラベルと違う項目だけ）。approximate=概数（書類では「約」を付ける）
+export type FieldLabel = { confidence: Confidence; approximate: boolean };
+
 export type FactProject = {
   id: string;
   title: string;
@@ -247,6 +250,8 @@ export type FactProject = {
   role: string | null;
   teamSize: number | null;
   confidence: Confidence;
+  // 【TypeScript基本】Partial<Record<K, V>>：K のどの名前でも「あってもなくてもよい」辞書
+  fieldLabels: Partial<Record<"period" | "company" | "clientIndustry" | "employmentType" | "role" | "teamSize" | "summary", FieldLabel>>;
   tasks: FactTask[];
   tools: FactTool[];
   achievements: FactAchievement[];
