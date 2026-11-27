@@ -4,18 +4,19 @@
   GET  /api/documents          … 書類の一覧（新しい順）
   GET  /api/documents/{id}     … 書類1件（仕上がりの文と根拠）
   POST /api/documents          … 書類を作る（SSE で掛け合いの様子を流す）
+  GET  /api/documents/{id}/export?format=docx|pdf … Word・PDF で書き出す（ダウンロード）
 """
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import Field
 
 from app.agents.documents.runner import write_document
 from app.api.sse import sse_response
 from app.db.session import SessionLocal
 from app.schemas import CamelModel, DocKind, DocumentItem
-from app.services import documents
+from app.services import documents, export
 from app.services.documents import DocumentError
 
 router = APIRouter(prefix="/api/documents")
@@ -62,3 +63,23 @@ async def create_document(req: CreateDocumentRequest) -> StreamingResponse:
             yield ev
 
     return sse_response(events())
+
+
+MEDIA_TYPES = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "pdf": "application/pdf",
+}
+
+
+@router.get("/{doc_id}/export")
+def export_document(doc_id: str, format: Literal["docx", "pdf"] = "docx") -> Response:
+    with SessionLocal() as db:
+        try:
+            data = export.load(db, doc_id)
+        except export.ExportError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+    body = export.to_docx(data) if format == "docx" else export.to_pdf(data)
+    return Response(
+        content=body, media_type=MEDIA_TYPES[format],
+        headers={"Content-Disposition": export.content_disposition(export.filename(data, format))},
+    )
