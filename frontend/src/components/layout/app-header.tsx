@@ -4,6 +4,7 @@ import { Brand } from "./brand";
 import { MobileNav } from "./mobile-nav";
 import { UserAvatar } from "./user-avatar";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { VoiceToggle } from "@/components/voice/voice-toggle";
 
 // 全画面共通のヘッダー。狭い画面ではメニューボタンとロゴを出し、検索欄は隠す
 export function AppHeader({ status, userName }: { status: React.ReactNode; userName: string | null }) {
@@ -19,6 +20,7 @@ export function AppHeader({ status, userName }: { status: React.ReactNode; userN
       </div>
       <div className="ml-auto flex items-center gap-2">
         <div className="hidden lg:block">{status}</div>
+        <VoiceToggle />
         <ThemeToggle />
         <Button size="icon" variant="ghost" aria-label="通知">
           <Bell />

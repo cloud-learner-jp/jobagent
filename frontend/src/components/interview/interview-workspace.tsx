@@ -23,6 +23,8 @@ import { AgentAvatar } from "@/components/avatar/agent-avatar";
 import { ReactionOverlay } from "@/components/avatar/reaction-overlay";
 import { useAvatarReactions } from "@/components/avatar/use-avatar-reactions";
 import { useTheme } from "@/components/theme/theme-provider";
+import { useVoice } from "@/components/voice/voice-provider";
+import { useSpeechStream } from "@/components/voice/use-speech-stream";
 
 const START = "__start__";
 
@@ -76,8 +78,11 @@ export function InterviewWorkspace({
   const [busy, setBusy] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const started = useRef<string | null>(null);
-  // アバターの状態とフキダシ（SSE のイベントで変わる）
-  const { mood, bubble, onEvent, onUserSend } = useAvatarReactions();
+  // アバターの状態とフキダシ（SSE のイベントで変わる）。音声ありなら、口パクは読み上げに合わせる
+  const { enabled: voiceOn } = useVoice();
+  const { mood, bubble, onEvent, onUserSend, setSpeaking } = useAvatarReactions({ voiceDriven: voiceOn });
+  // エージェントの発言を、文ごとに読み上げる（音声なしのときは何もしない）
+  const speech = useSpeechStream({ onSpeakingChange: setSpeaking });
   const { theme } = useTheme();
   // 劇画テーマのトゲトゲのフキダシが出たら、チャット欄を軽く揺らす
   const [chatScope, animateChat] = useAnimate<HTMLElement>();
@@ -95,7 +100,10 @@ export function InterviewWorkspace({
   const send = useCallback(
     async (text: string) => {
       setBusy(true);
-      if (text !== START) onUserSend();
+      if (text !== START) {
+        onUserSend();
+        speech.cancel(); // ユーザーが答えたら、前の発言の読み上げは止める
+      }
       const assistant: AssistantMessage = {
         id: newId(),
         role: "assistant",
@@ -125,6 +133,8 @@ export function InterviewWorkspace({
           prev.map((m) => (m.id === assistant.id && m.role === "assistant" ? applyEvent(m, ev) : m)),
         );
         onEvent(ev); // アバターも反応させる
+        if (ev.type === "text") speech.push(ev.delta);
+        if (ev.type === "done") speech.flush();
       };
 
       try {
@@ -137,7 +147,7 @@ export function InterviewWorkspace({
         setBusy(false);
       }
     },
-    [sessionId, refreshProjects, onEvent, onUserSend],
+    [sessionId, refreshProjects, onEvent, onUserSend, speech],
   );
 
   useEffect(() => {
@@ -159,6 +169,7 @@ export function InterviewWorkspace({
   }, [messages]);
 
   const restart = () => {
+    speech.cancel();
     setMessages([]);
     setSessionId(newSessionId());
   };

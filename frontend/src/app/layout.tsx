@@ -8,6 +8,7 @@ import "@fontsource/zen-maru-gothic/700.css";
 import "./globals.css";
 import { MotionProvider } from "@/components/motion/motion-provider";
 import { ThemeProvider } from "@/components/theme/theme-provider";
+import { VoiceProvider } from "@/components/voice/voice-provider";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
@@ -29,7 +30,10 @@ export default function RootLayout({
       </head>
       <body className="antialiased">
         <ThemeProvider>
-          <MotionProvider>{children}</MotionProvider>
+          {/* 音声の声はテーマで変わるので、ThemeProvider の内側に置く */}
+          <VoiceProvider>
+            <MotionProvider>{children}</MotionProvider>
+          </VoiceProvider>
         </ThemeProvider>
       </body>
     </html>
