@@ -168,3 +168,30 @@ def test_error_marks_document_failed(run, career, session_factory):
     assert events[-2]["type"] == "error"
     with session_factory() as db:
         assert documents.get_document(db, doc_id).status == "failed"
+
+
+# ---------- 強い言葉（主導など）は使わない ----------
+def test_strong_word_detection():
+    assert documents.strong_word("移行プロジェクトを主導しました") == "主導"
+    assert documents.strong_word("チームをリードしました") == "リード"
+    assert documents.strong_word("リードタイムを短縮しました") is None      # 技術用語は対象外
+    assert documents.strong_word("自ら提案し、手順書を整備しました") is None
+
+
+class _SaysLead(DemoAgents):
+    """根拠はあるが「主導」を使う → 要修正で書き直させ、最後まで残れば外れる"""
+
+    async def write(self, message, ctx):
+        d = await super().write(message, ctx)
+        task_ref = next(f["ref"] for f in ctx["facts"] if f["ref"].startswith("task:"))
+        d.sections[0].sentences.append(runner.DraftSentence(text="障害対応の改善を主導しました。", facts=[task_ref]))
+        return d
+
+
+def test_strong_word_with_evidence_is_sent_back(run, career):
+    _, events = run("resume_apply", agents=_SaysLead(), max_rounds=2)
+    checks = [c for e in events if e["type"] == "check" for c in e["checks"]]
+    flagged = [c for c in checks if c["verdict"] == "要修正" and "主導" in c["note"]]
+    assert len(flagged) == 2                                   # 2往復とも差し戻し
+    doc = next(e for e in events if e["type"] == "document")["document"]
+    assert not any("主導" in s["text"] for sec in doc["sections"] for s in sec["sentences"])
