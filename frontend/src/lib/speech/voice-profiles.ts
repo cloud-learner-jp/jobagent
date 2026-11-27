@@ -1,7 +1,7 @@
 /**
  * テーマごとの声の設定
  *   シンプル：明るめ（少し高く、少し速め）
- *   劇画　　：低く、落ち着いた速さ（オーナーの確認で、最初の 0.82 は遅すぎたので 1.0 に）
+ *   劇画　　：低く、少し速め（オーナーの確認で 0.82 → 1.0 → 1.2 に。低さは pitch で出す）
  * 声の名前は、Windows（Edge / Chrome）・macOS・Android でよくある日本語の声。
  * Edge の「七海」「圭太」は自然な声（Natural）で、ネット接続が必要（つながらないと声が出ないことがある）。
  * 見つからなければ、その端末の日本語の声で話す（声の種類は端末によって変わる）。
@@ -20,7 +20,7 @@ export const VOICE_PROFILES: Record<Theme, VoiceProfile> = {
   },
   gekiga: {
     lang: "ja-JP",
-    rate: 1.0,
+    rate: 1.2,
     pitch: 0.55,
     volume: 1,
     preferredVoices: ["圭太", "Keita", "Ichiro", "Otoya", "Hattori", "Google 日本語"],
