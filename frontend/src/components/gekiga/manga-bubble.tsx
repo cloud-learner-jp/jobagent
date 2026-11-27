@@ -6,6 +6,7 @@
  *   spiky=true  … トゲトゲのフキダシ（差し戻し・警告）
  *   spiky=false … 丸いフキダシ（通常）
  *   sfx         … 擬音（フキダシの外に、赤い太字で斜めに出す）
+ *   size="sm"   … 小さめ（インタビュー画面のヘッダーの高さに収める）
  * 色は劇画テーマの変数：紙＝--foreground、墨＝--background、差し色＝--primary
  */
 import { motion } from "motion/react";
@@ -30,23 +31,26 @@ export function MangaBubble({
   spiky,
   className,
   tail = "left",
+  size = "md",
 }: {
   text: string;
   sfx?: string;
   spiky: boolean;
   className?: string;
   tail?: "left" | "none";
+  size?: "sm" | "md";
 }) {
+  const sm = size === "sm";
   return (
     <motion.div
-      className={cn("relative", className)}
+      className={cn("relative min-w-0", className)}
       initial={{ opacity: 0, scale: 0.4, rotate: spiky ? -6 : 0 }}
       animate={{ opacity: 1, scale: 1, rotate: 0 }}
       exit={{ opacity: 0, scale: 0.8 }}
       transition={{ type: "spring", stiffness: 520, damping: 18 }}
     >
       {spiky ? (
-        <div className="relative px-10 py-8">
+        <div className={cn("relative", sm ? "px-7 py-2.5" : "px-10 py-8")}>
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden>
             <polygon
               points={SPIKY}
@@ -57,13 +61,23 @@ export function MangaBubble({
               strokeLinejoin="miter"
             />
           </svg>
-          <p className="relative max-w-64 text-center text-sm font-black leading-snug text-background [word-break:auto-phrase]">
+          <p
+            className={cn(
+              "relative text-center font-black leading-snug text-background [word-break:auto-phrase]",
+              sm ? "text-xs" : "max-w-64 text-sm",
+            )}
+          >
             {text}
           </p>
         </div>
       ) : (
         <div className="relative">
-          <p className="relative max-w-72 rounded-[50%] border-[3px] border-background bg-foreground px-7 py-4 text-center text-sm font-bold leading-snug text-background shadow-[3px_3px_0_0_var(--primary)] [word-break:auto-phrase]">
+          <p
+            className={cn(
+              "relative rounded-[50%] border-[3px] border-background bg-foreground text-center font-bold leading-snug text-background shadow-[3px_3px_0_0_var(--primary)] [word-break:auto-phrase]",
+              sm ? "px-5 py-1.5 text-xs" : "max-w-72 px-7 py-4 text-sm",
+            )}
+          >
             {text}
           </p>
           {tail === "left" && (
@@ -77,7 +91,7 @@ export function MangaBubble({
 
       {sfx && (
         <motion.span
-          className="sfx absolute -right-2 -top-5 select-none text-2xl"
+          className={cn("sfx absolute select-none", sm ? "-right-1 -top-3 text-lg" : "-right-2 -top-5 text-2xl")}
           initial={{ opacity: 0, scale: 2 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ delay: 0.05, type: "spring", stiffness: 600, damping: 14 }}
