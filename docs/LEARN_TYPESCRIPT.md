@@ -224,6 +224,8 @@ export default async function DashboardPage() {
 | `<K extends keyof T>(key: K, value: T[K])` | 「T のどの項目でも、その項目に合う型の値で」更新できる関数。項目名の打ち間違いや型違いをエラーにできる | `preferences-form.tsx` の `set` |
 | `useRef` の値と型の絞り込み | `ref.current = "none"` の直後に `await` しても、TypeScript は値が変わらないと思い込む。関数で読むと避けられる | `jobs-workspace.tsx` の `readOutcome` |
 | `Record<Theme, VoiceProfile>` | 「Theme の全部の値をキーに持つオブジェクト」。テーマを増やしたのに声の設定を書き忘れると型エラーになる | `voice-profiles.ts` |
+| `prev.map((u, j) => (j === i ? v : u))` | 配列の i 番目だけを差し替えた**新しい配列**を作る。`urls[i] = v` と直接書き換えると React が変化に気づかず、画面が更新されない | `learning-form.tsx` の `setUrl` |
+| `for (const x of xs) { await f(x) }` | 1件ずつ順番に待つ。`xs.forEach(async ...)` は全部が同時に始まり、終わりを待てない | `learning-workspace.tsx` の `onSaved` |
 
 ## 練習問題（手を動かして覚える）
 

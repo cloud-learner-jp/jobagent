@@ -5,7 +5,7 @@
 """
 from sqlalchemy import text
 
-from app.db.migrations import add_missing_columns, migrate_field_labels
+from app.db.migrations import add_missing_columns, migrate_field_labels, migrate_learning_links
 from app.db.models import Base
 from app.db.session import get_engine
 
@@ -44,6 +44,9 @@ def init_db() -> None:
     moved = migrate_field_labels(engine)  # 1回だけ。古い列（期間・人数のラベル）を field_labels へ
     if moved:
         print(f"migrated field labels: {moved}")
+    links = migrate_learning_links(engine)  # 1回だけ。learnings.repo_url を learning_links へ
+    if links:
+        print(f"migrated learning links: {links}")
     print(f"initialized: {engine.url.render_as_string(hide_password=True)}")
 
 
