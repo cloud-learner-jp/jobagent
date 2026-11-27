@@ -149,26 +149,27 @@ export function InterviewWorkspace({
     <div className="grid h-[calc(100vh-3.5rem)] grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px]">
       {/* 左：チャット */}
       <section className="flex min-h-0 flex-col">
-        <div className="flex items-center justify-between border-b border-border px-6 py-3">
-          <div>
-            <h1 className="text-sm font-medium">経歴インタビュー</h1>
-            <p className="text-[11px] text-muted-foreground">⑨ 経歴インタビュー担当が、質問しながら経歴DBを育てます</p>
+        <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-6">
+          <div className="min-w-0">
+            <h1 className="font-display text-base tracking-wide">経歴インタビュー</h1>
+            <p className="hidden text-[11px] text-muted-foreground sm:block">⑨ 経歴インタビュー担当が、質問しながら経歴DBを育てます</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {provider === "demo" ? (
               <span className="inline-flex items-center gap-1 rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-[11px] text-warning">
                 <FlaskConical className="size-3" />
                 デモモード
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-md border border-success/30 bg-success/10 px-2 py-1 text-[11px] text-success">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-success/30 bg-success/10 px-2 py-1 text-[11px] text-success">
                 <Cpu className="size-3" />
                 {provider === "bedrock" ? "Bedrock" : "Claude API"}
               </span>
             )}
-            <Button size="sm" variant="ghost" onClick={restart} disabled={busy}>
+            <Button size="sm" variant="ghost" onClick={restart} disabled={busy} aria-label="新しいセッション">
               <RotateCcw />
-              新しいセッション
+              {/* 狭い画面ではアイコンだけ */}
+              <span className="hidden sm:inline">新しいセッション</span>
             </Button>
           </div>
         </div>
