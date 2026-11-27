@@ -4,6 +4,7 @@
  * アバターの反応の表示
  *   劇画テーマ   … フキダシ（トゲトゲ / 丸）＋擬音。トゲトゲのときは集中線も出す
  *   シンプルテーマ … 普通の通知（セリフではなく、何が起きたかを素直に書く）
+ * インタビュー画面のヘッダーの中（アバターの右、見出しの場所）に出す。親は relative にしておく
  */
 import { AnimatePresence, motion } from "motion/react";
 import { Info } from "lucide-react";
@@ -17,8 +18,8 @@ export function ReactionOverlay({ bubble }: { bubble: Bubble | null }) {
   const gekiga = theme === "gekiga";
 
   return (
-    // 読み上げソフトにも伝わるように aria-live。表示は画面の上に重ね、下のチャットの操作は邪魔しない
-    <div className="pointer-events-none absolute inset-x-0 top-0 z-20" aria-live="polite">
+    // 読み上げソフトにも伝わるように aria-live。親（見出しの場所）いっぱいに重ね、操作は邪魔しない
+    <div className="pointer-events-none absolute inset-0 z-20 flex items-center" aria-live="polite">
       <AnimatePresence>
         {bubble && gekiga && bubble.spiky && (
           // 集中線は一瞬だけ（出てすぐ消える）。出しっぱなしにすると、チャットの文字が読めなくなるため
@@ -37,12 +38,12 @@ export function ReactionOverlay({ bubble }: { bubble: Bubble | null }) {
 
       <AnimatePresence mode="wait">
         {bubble && (
-          <div key={bubble.id} className="relative flex px-4 pt-3 sm:px-6">
+          <div key={bubble.id} className="relative flex min-w-0 max-w-full">
             {gekiga ? (
-              <MangaBubble text={bubble.text} sfx={bubble.sfx} spiky={bubble.spiky} className="ml-10 sm:ml-14" />
+              <MangaBubble text={bubble.text} sfx={bubble.sfx} spiky={bubble.spiky} size="sm" className="ml-1" />
             ) : (
               <motion.div
-                className="flex max-w-md items-start gap-2 rounded-xl border border-border-strong bg-card/95 px-3.5 py-2.5 text-xs shadow-lg backdrop-blur"
+                className="flex max-w-md items-start gap-2 rounded-xl border border-border-strong bg-card/95 px-3 py-1.5 text-[11px] leading-snug shadow-lg backdrop-blur"
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}

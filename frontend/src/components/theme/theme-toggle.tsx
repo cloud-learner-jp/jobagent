@@ -29,7 +29,7 @@ export function ThemeToggle() {
             aria-label={`${THEME_LABEL[t]}テーマ`}
             onClick={() => setTheme(t)}
             className={cn(
-              "flex h-full items-center gap-1 rounded-full px-2 text-[11px] transition-colors sm:px-2.5",
+              "flex h-full items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] transition-colors sm:px-2.5",
               active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >
