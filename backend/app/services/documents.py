@@ -10,10 +10,10 @@ from __future__ import annotations
 from typing import Optional
 
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
-from app.db.models import DOC_KIND, Claim, Document, Episode, Job
-from app.services import factdb
+from app.db.models import DOC_KIND, Claim, CompanyProfile, Document, Episode, Job
+from app.services import company, factdb
 
 DOC_TITLES = {
     "pr_motivation": "自己PR・志望動機",
@@ -23,8 +23,9 @@ DOC_TITLES = {
 # 求人が必須の書類（志望動機は求人が無いと書けない）
 NEEDS_JOB = ("pr_motivation",)
 
-# 根拠にできる事実の種類（usable=確定・想起の実務 / learning=自己学習 / job=求人の本文）
-ALLOWED_KINDS = (factdb.FACT_KIND_USABLE, factdb.FACT_KIND_LEARNING, "job")
+# 根拠にできる事実の種類（usable=確定・想起の実務 / learning=自己学習 / job=求人の本文 / company=企業の公式サイト）
+ALLOWED_KINDS = (factdb.FACT_KIND_USABLE, factdb.FACT_KIND_LEARNING, "job", "company")
+MAX_COMPANY_TEXT = 30_000  # 貼り付けた企業の情報の上限（文字）
 
 
 class DocumentError(ValueError):
@@ -40,12 +41,13 @@ def _episode_text(e: Episode) -> str:
     return f"{e.project_id} のエピソード：{e.title}" + (f"（{body}）" if body else "")
 
 
-def document_facts(db: Session, job: Optional[Job] = None) -> list[dict]:
+def document_facts(db: Session, job: Optional[Job] = None, company_row: Optional[CompanyProfile] = None) -> list[dict]:
     """書類の根拠にできる事実の一覧（matching_facts と同じ形）。
 
     - 推定（vague）の事実は入れない（書類には使わないので、書く側に見せない）
     - 面談で話せるよう、エピソード（ep:）も入れる
     - 求人があれば、その本文を job:<ID> として入れる（志望動機の「貴社の〜」の根拠）
+    - 企業研究があれば company:<ID> として入れる（企業の事業・価値観に触れる文の根拠。経験の根拠にはならない）
     """
     facts = [f for f in factdb.matching_facts(db) if f["kind"] != factdb.FACT_KIND_VAGUE]
     for e in db.scalars(select(Episode).order_by(Episode.id)):
@@ -59,6 +61,12 @@ def document_facts(db: Session, job: Optional[Job] = None) -> list[dict]:
             "ref": f"job:{job.id}", "kind": "job", "project": None,
             "label": f"求人 {job.id}：{job.title or ''} {job.company or ''}".strip(),
             "text": f"応募先の求人 {job.id}（本文は別に渡す）",
+        })
+    if company_row is not None and company_row.profile:
+        name = (company_row.profile or {}).get("company") or company_row.page_title or "応募先企業"
+        facts.append({
+            "ref": f"company:{company_row.id}", "kind": "company", "project": None,
+            "label": f"企業研究：{name}", "text": company.profile_fact_text(company_row),
         })
     return facts
 
@@ -115,7 +123,13 @@ def _next_id(db: Session) -> str:
 
 
 def create_document(db: Session, *, kind: str, job_id: Optional[str] = None,
-                    role: Optional[str] = None) -> Document:
+                    role: Optional[str] = None, company_url: Optional[str] = None,
+                    company_text: Optional[str] = None) -> Document:
+    """書類の行を作る（中身は runner が掛け合いで書く）。
+
+    企業の情報は、公式サイトの URL（runner が1ページだけ読む）か、貼り付けた本文のどちらか。
+    URL はここで「読んでよい URL か」だけ確かめる（求人サイト・社内のアドレスは不可）
+    """
     if kind not in DOC_KIND:
         raise DocumentError(f"書類の種類が不正です：{kind}")
     if kind in NEEDS_JOB and not job_id:
@@ -124,9 +138,20 @@ def create_document(db: Session, *, kind: str, job_id: Optional[str] = None,
         raise DocumentError(f"求人 {job_id} は存在しません")
     if not factdb.list_projects(db):
         raise DocumentError("経歴DBが空です。先にインタビューで経歴を登録してください")
+    url, profile_id = None, None
+    if company_text and company_text.strip():
+        if len(company_text) > MAX_COMPANY_TEXT:
+            raise DocumentError(f"貼り付けた企業の情報が長すぎます（{MAX_COMPANY_TEXT}文字まで）")
+        profile_id = company.save_page(db, url=None, title=None, text=company_text.strip()).id
+    elif company_url and company_url.strip():
+        try:
+            url = company.validate_url(company_url)
+        except company.CompanyError as e:
+            raise DocumentError(str(e)) from e
     doc = Document(
         id=_next_id(db), kind=kind, job_id=job_id or None, target_role=target_role(db, role),
         status="drafting", title=DOC_TITLES[kind], rounds=[],
+        company_url=url, company_profile_id=profile_id,
     )
     db.add(doc)
     db.commit()
@@ -194,7 +219,11 @@ def fail(db: Session, doc: Document, message: str) -> None:
 
 def document_to_dict(doc: Document) -> dict:
     """画面用（schemas.DocumentItem の形）"""
+    db = object_session(doc)
+    row = db.get(CompanyProfile, doc.company_profile_id) if db is not None and doc.company_profile_id else None
     return {
+        "company_url": doc.company_url,
+        "company": company.profile_to_dict(row) if row is not None and row.profile else None,
         "id": doc.id,
         "kind": doc.kind,
         "title": doc.title or DOC_TITLES.get(doc.kind, doc.kind),
