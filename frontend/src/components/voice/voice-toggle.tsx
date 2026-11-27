@@ -22,7 +22,7 @@ export function VoiceToggle() {
       disabled={!supported}
       onClick={() => setEnabled(!enabled)}
       className={cn(
-        "flex h-8 items-center gap-1 rounded-full border px-2 text-[11px] transition-colors sm:px-2.5",
+        "flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-[11px] transition-colors sm:px-2.5",
         enabled
           ? "border-primary/40 bg-primary/15 text-primary"
           : "border-border bg-white/[0.03] text-muted-foreground hover:text-foreground",
