@@ -5,6 +5,7 @@
 """
 from sqlalchemy import text
 
+from app.db.migrations import migrate_field_labels
 from app.db.models import Base
 from app.db.session import get_engine
 
@@ -38,6 +39,9 @@ def init_db() -> None:
         for name, sql in VIEWS.items():
             conn.execute(text(f"DROP VIEW IF EXISTS {name}"))
             conn.execute(text(f"CREATE VIEW {name} AS {sql}"))
+    moved = migrate_field_labels(engine)  # 1回だけ。古い列（期間・人数のラベル）を field_labels へ
+    if moved:
+        print(f"migrated field labels: {moved}")
     print(f"initialized: {engine.url.render_as_string(hide_password=True)}")
 
 
