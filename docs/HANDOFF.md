@@ -3,7 +3,7 @@
 claude.ai のチャットで設計・実装してきた内容を、Claude Code に引き継ぐためのメモ。
 **Claude Code はこのファイルの「次のタスク」を上から順に進める。** 終わったら更新すること。
 
-最終更新：2026-11-27 終業時（タスク1〜3完了、タスク3.5 一部完了。次は「明日最初にやること」から）
+最終更新：2026-11-27（タスク3.5-1「save_project でラベルが下がる問題」を修正。DB整理はオーナーの判断待ち）
 
 ---
 
@@ -66,25 +66,24 @@ claude.ai のチャットで設計・実装してきた内容を、Claude Code �
   - `interview_log` id=1：古いコードで保存したため結果ラベルが空・日本語がエスケープ形式
   - 最初のプロジェクト（P001）だけ source=memory（ほかの取り込み分は document）
 - **インタビュー担当のプロンプト・ツールの課題**（本物の Claude で確認して判明）
-  - **プロジェクトの一部の項目（例：チーム人数＝想起）を記録するために `save_project` を呼び直すと、
-    プロジェクト全体の `confidence` が confirmed → recalled に下がる**。人数も `team_size` 列ではなく概要文に入った。
-    → 上書きで確からしさを下げない仕組み（`factdb.upsert_project`）と、項目ごとの確からしさの使い分けが必要
+  - ~~`save_project` の呼び直しでプロジェクト全体の `confidence` が下がる~~ → 修正済み（PR: fix/interviewer-prompt）。
+    人数が概要文に入る点はプロンプトで指示済み。本物の Claude での再確認はまだ
   - 雇用形態など、選択肢を `offer_choices` ではなく本文に書いて聞くことがある
   - 1ターンに関連する質問を2つ聞くことがある（「全体で何人？インフラ担当は何人？」）
 - エージェントの会話履歴はメモリ上（サーバー再起動で消える）。DB の事実は残る。
 - `npm audit` で Next.js 同梱の postcss に脆弱性（high 1・moderate 1）。解消には Next 16 へのメジャー更新が必要
 - `components/ui/` は shadcn/ui を手作りで再現したもの（作成環境から shadcn のレジストリに接続できなかったため）。
-- テストコードがまだ無い。
+- テストは `backend/tests/`（pytest）。今は `upsert_project` と `save_project` ツールのみ。
 
 ---
 
 ## 5. 次のタスク（上から順に）
 
 ### ▶ 明日最初にやること（2026-11-28〜）
-1. バックエンドを `WATCHFILES_FORCE_POLLING=true` 付きで起動し、`/api/interview/status` が `anthropic` を返すことを確認
-2. `jobagent.db` の整理（上の「整理待ちのデータ」）。Claude Code が対象を一覧で示し、オーナーが削除・修正を決めてから実行
-3. タスク3.5 の残り：まず **`save_project` の呼び直しで確からしさが下がる問題** を `factdb.py` で防ぐ
-   （取り込んだプロジェクトの詳細を詰めるときに必ず起きるため、インタビューを続ける前に直す）
+1. ~~バックエンドを `WATCHFILES_FORCE_POLLING=true` 付きで起動し、`anthropic` を確認~~ ✅（ポーリングで自動リロードも確認）
+2. `jobagent.db` の整理（上の「整理待ちのデータ」）。**一覧はチャットで提示済み。オーナーの判断待ち**
+3. ~~`save_project` の呼び直しで確からしさが下がる問題を `factdb.py` で防ぐ~~ ✅（PR: fix/interviewer-prompt）
+4. 本物の Claude で、取り込んだプロジェクトに人数・期間を足す会話をして、ラベルが下がらないことを確認
 
 
 ### ~~タスク1：改行コードを LF にそろえる（chore）~~ ✅ 完了（PR: chore/line-endings）
@@ -137,10 +136,13 @@ claude.ai のチャットで設計・実装してきた内容を、Claude Code �
 - 職務経歴書の取り込みは新しいコードで成功（2026-11-27）
 
 残り（上から順に）：
-1. **`save_project` の呼び直しで確からしさが下がる問題**を `factdb.upsert_project` 側で防ぐ
-   - 例：既存のプロジェクトを更新するとき、渡された項目だけを更新し、プロジェクト全体の `confidence` は下げない。
-     一部の項目があいまいなら `team_size_is_estimate` や `period_confidence` など項目ごとの欄を使う
-   - プロンプトにも「プロジェクト全体のラベルを、一部の項目のために変えない」と明記
+1. ~~**`save_project` の呼び直しで確からしさが下がる問題**~~ ✅ 完了（PR: fix/interviewer-prompt）
+   - `factdb.upsert_project`：更新時は渡された項目だけ変更。全体の `confidence` は下げない（上げるのは可）、`source` は変えない。
+     低いラベルは項目ごとの欄へ（期間 → `period_confidence`、人数が推定 → `team_size_is_estimate`）。手動修正用に `force=True`
+   - 新規作成で期間のラベルが無ければ、全体のラベルに合わせる（推定のプロジェクトの期間が確定にならない）
+   - `save_project` ツールの既定値を空に（以前は更新のたびに `confirmed` / `memory` で上書きしていた）。据え置いたら `note` で LLM に伝える
+   - プロンプト：更新時は足す項目だけ渡す、人数は `team_size`、概要文に書き足さない
+   - pytest を導入（`requirements-dev.txt`、`backend/tests/`）。修正前のコードでは 8件失敗することを確認
 2. 選択肢を本文に書く／2問同時に聞く、をプロンプトで調整（オーナーがブラウザで試して気づいた点も合わせて）
 3. 必要なら Strands の SessionManager（ファイル保存）で会話履歴を再起動後も残す
 
