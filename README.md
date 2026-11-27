@@ -80,6 +80,13 @@ uvicorn app.main:app --reload --port 8000
 ```
 </details>
 
+**テスト（バックエンド）**
+```powershell
+cd backend
+pip install -r requirements-dev.txt   # pytest が入る
+python -m pytest                       # メモリ上の空DBで動く。jobagent.db には触らない
+```
+
 **2. フロントエンド**
 ```powershell
 cd frontend
