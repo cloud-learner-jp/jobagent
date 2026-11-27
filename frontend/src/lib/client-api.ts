@@ -11,7 +11,7 @@
  *   data: {"type":"text","delta":"こんに"}\n\n
  *   data: {"type":"text","delta":"ちは"}\n\n
  */
-import type { FactProject, InterviewEvent, JobEvent, JobItem, JobStatus, Preferences } from "./types";
+import type { FactProject, HistoryMessage, InterviewEvent, JobEvent, JobItem, JobStatus, Preferences } from "./types";
 
 /**
  * POST して、SSE のイベントを1つずつ onEvent に渡す（インタビュー・求人の採点で共通）
@@ -74,6 +74,18 @@ export function streamInterview(
   signal?: AbortSignal, // 途中で止めたいとき用
 ): Promise<void> {
   return postSse<InterviewEvent>("/api/interview/chat", { sessionId, message }, onEvent, signal);
+}
+
+/** 保存した会話を読む（バックエンドの再起動・ページの再読み込みの後に、続きから出す）。無ければ null */
+export async function fetchInterviewHistory(sessionId: string): Promise<HistoryMessage[] | null> {
+  try {
+    const res = await fetch(`/api/interview/sessions/${encodeURIComponent(sessionId)}/messages`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { messages: HistoryMessage[] };
+    return body.messages.length ? body.messages : null;
+  } catch {
+    return null; // 読めなければ、新しく始める
+  }
 }
 
 // ── 求人（/jobs） ─────────────────────────────────

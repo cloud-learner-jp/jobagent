@@ -2,16 +2,17 @@
 経歴インタビュー API
 
   POST /api/interview/chat   … メッセージを送り、エージェントの応答を SSE で受け取る
+  GET  /api/interview/sessions/{id}/messages … 保存した会話（再起動・再読み込みの後に、画面を続きから出す）
   GET  /api/interview/status … 今の動作モード（demo / anthropic / bedrock）
   GET  /api/factdb/projects  … 記録済みの経歴（画面右側のパネル用）
 """
 import json
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.agents.interviewer.runner import START_TOKEN, provider, stream_interview
+from app.agents.interviewer.runner import START_TOKEN, load_history, provider, stream_interview
 from app.db.session import SessionLocal
 from app.services import factdb
 
@@ -19,7 +20,8 @@ router = APIRouter(prefix="/api")
 
 
 class ChatRequest(BaseModel):
-    session_id: str = Field(alias="sessionId", min_length=8, max_length=64)
+    # 会話の保存ファイルの名前に使うので、英数字と - _ だけ
+    session_id: str = Field(alias="sessionId", min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     message: str = Field(min_length=1, max_length=4000)
 
 
@@ -52,6 +54,17 @@ async def chat(req: ChatRequest) -> StreamingResponse:
         # no-transform：途中の中継（Next.js の rewrite など）に圧縮させない。圧縮されると、たまるまで届かない
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/interview/sessions/{session_id}/messages")
+def session_messages(session_id: str) -> dict:
+    """保存した会話を、画面の発言の一覧で返す。無ければ 404（画面は新しく始める）"""
+    if provider() == "demo":
+        raise HTTPException(status_code=404, detail="デモモードでは会話を保存しません")
+    history = load_history(session_id)
+    if not history:
+        raise HTTPException(status_code=404, detail="会話が見つかりません")
+    return {"messages": history}
 
 
 @router.get("/interview/status")

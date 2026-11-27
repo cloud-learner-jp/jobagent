@@ -13,7 +13,10 @@
 from __future__ import annotations
 
 import json
-from typing import AsyncIterator
+import os
+import re
+from pathlib import Path
+from typing import AsyncIterator, Optional
 
 from app.agents.llm import build_model, env_int, provider  # noqa: F401（provider は api から使う）
 from app.agents.interviewer.prompts import SYSTEM_PROMPT
@@ -47,7 +50,25 @@ def _build_model():
     return build_model(_max_tokens())
 
 
-# セッションごとのエージェント（会話履歴を保持）。フェーズ1はメモリ上に置く
+# ---- 会話履歴の保存（バックエンドを再起動しても、続きから話せるように） ----
+# Strands の FileSessionManager が、1発言ごとに JSON ファイルへ書き出し、エージェントを作るときに読み戻す。
+# 本物の経歴が入るので、保存先（既定 backend/data/sessions）は .gitignore で Git の管理から外している。
+AGENT_ID = "interviewer"
+SESSION_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")  # ファイル名に使うので、記号やパス区切りを許さない
+
+
+def session_dir() -> str:
+    default = Path(__file__).resolve().parents[3] / "data" / "sessions"
+    return os.getenv("INTERVIEW_SESSION_DIR") or str(default)
+
+
+def _session_manager(session_id: str):
+    from strands.session.file_session_manager import FileSessionManager
+
+    return FileSessionManager(session_id=session_id, storage_dir=session_dir())
+
+
+# セッションごとのエージェント（作ったものは使い回す。再起動後は、保存した履歴から作り直す）
 _agents: dict = {}
 
 
@@ -57,9 +78,11 @@ def _get_agent(session_id: str):
 
     if session_id not in _agents:
         _agents[session_id] = Agent(
+            agent_id=AGENT_ID,
             model=_build_model(),
             system_prompt=SYSTEM_PROMPT,
             tools=build_tools(session_id),
+            session_manager=_session_manager(session_id),
             # ツールは1つずつ順番に実行する。既定の並列実行だと、save_project を同時に呼んだときに
             # 「次のプロジェクトID」を2つの呼び出しが同時に数えてしまい、ID が重複してエラーになるため
             tool_executor=SequentialToolExecutor(),
@@ -86,6 +109,57 @@ def _ui_events_from_message(message: dict) -> list[dict]:
             if isinstance(payload, dict) and payload.get("ui"):
                 events.append(payload["ui"])
     return events
+
+
+def load_history(session_id: str) -> Optional[list[dict]]:
+    """保存した会話履歴を、画面に出す形（発言の一覧）にして返す。保存が無ければ None"""
+    from strands.session.file_session_manager import FileSessionManager
+
+    if not SESSION_ID_PATTERN.match(session_id):
+        return None
+    store_path = Path(session_dir()) / f"session_{session_id}"
+    if not store_path.exists():
+        return None  # 読むだけなので、無いときにフォルダを作らない
+    store = FileSessionManager(session_id=session_id, storage_dir=session_dir())
+    try:
+        messages = [m.to_message() for m in store.list_messages(session_id, AGENT_ID)]
+    except Exception:
+        return None
+    return history_to_chat(messages)
+
+
+def history_to_chat(messages: list[dict]) -> list[dict]:
+    """Strands の会話履歴（LLM とのやり取りそのもの）を、画面の発言の一覧に変える
+
+    - ユーザーの発言：そのまま。ただし開始・続きの依頼（システムからの指示）は出さない
+    - エージェントの発言：ツールを挟んで何回かに分かれていても、次のユーザー発言までを1つにまとめる
+    - ツールの結果（user ロールで届く）：保存した事実（saved）・選択肢（choices）として、その発言に付ける
+    """
+    chat: list[dict] = []
+    current: Optional[dict] = None
+    for msg in messages:
+        blocks = msg.get("content", [])
+        if msg.get("role") == "user":
+            if any("toolResult" in b for b in blocks):
+                if current is None:
+                    continue
+                for ui in _ui_events_from_message(msg):
+                    if ui.get("type") == "saved":
+                        current["saved"].append(ui)
+                    elif ui.get("type") == "choices":
+                        current["choices"] = ui
+                continue
+            text = "".join(b.get("text", "") for b in blocks).strip()
+            current = None
+            if text and text not in (START_PROMPT, CONTINUE_PROMPT):
+                chat.append({"role": "user", "text": text})
+        elif msg.get("role") == "assistant":
+            text = "".join(b.get("text", "") for b in blocks if "text" in b)
+            if current is None:
+                current = {"role": "assistant", "text": "", "saved": [], "choices": None}
+                chat.append(current)
+            current["text"] += text
+    return chat
 
 
 async def stream_llm(session_id: str, user_message: str) -> AsyncIterator[dict]:

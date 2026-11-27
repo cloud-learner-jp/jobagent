@@ -188,6 +188,11 @@ export type InterviewEvent =
 export type SavedFact = Extract<InterviewEvent, { type: "saved" }>;
 export type ChoicesPrompt = Extract<InterviewEvent, { type: "choices" }>;
 
+// 保存した会話（GET /api/interview/sessions/{id}/messages）。backend の runner.history_to_chat と対応
+export type HistoryMessage =
+  | { role: "user"; text: string }
+  | { role: "assistant"; text: string; saved: SavedFact[]; choices: ChoicesPrompt | null };
+
 export type ChatMessage =
   | { id: string; role: "user"; text: string }
   | {
