@@ -6,6 +6,8 @@
  * localStorage が使えない環境（プライベートブラウズ・設定で無効など）では、読み書きが例外になるので
  * try/catch で受け止めて、既定値（シンプル）で動かす。
  */
+import { readStorage, writeStorage } from "./storage";
+
 export const THEMES = ["simple", "gekiga"] as const;
 // 【TypeScript基本①】(typeof THEMES)[number] は「配列の要素のどれか」の型 → "simple" | "gekiga"
 export type Theme = (typeof THEMES)[number];
@@ -23,20 +25,12 @@ export function isTheme(value: unknown): value is Theme {
 }
 
 export function readStoredTheme(): Theme {
-  try {
-    const v = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return isTheme(v) ? v : DEFAULT_THEME;
-  } catch {
-    return DEFAULT_THEME;
-  }
+  const v = readStorage(THEME_STORAGE_KEY);
+  return isTheme(v) ? v : DEFAULT_THEME;
 }
 
 export function storeTheme(theme: Theme): void {
-  try {
-    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-  } catch {
-    // 保存できなくても、今開いている画面では切り替わる（次に開くと既定値に戻る）
-  }
+  writeStorage(THEME_STORAGE_KEY, theme);
 }
 
 /**
