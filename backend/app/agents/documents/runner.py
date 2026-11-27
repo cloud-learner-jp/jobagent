@@ -150,7 +150,8 @@ def _numbered(draft: Draft, facts: list[dict]) -> tuple[list[dict], dict[str, di
 
 
 def _merge_checks(numbered: list[dict], result: CheckResult) -> dict[str, dict]:
-    """LLM の判定に、機械の確認を上書きする（機械が見つけた問題は必ず削除）。判定漏れの文は要修正にする"""
+    """LLM の判定に、機械の確認を上書きする（機械が見つけた問題は必ず削除）。判定漏れの文は要修正にする。
+    「主導」などの使わない言葉が残っていれば要修正にする"""
     by_id = {c.id: c for c in result.checks}
     out = {}
     for sec in numbered:
@@ -160,6 +161,9 @@ def _merge_checks(numbered: list[dict], result: CheckResult) -> dict[str, dict]:
                 {"verdict": "要修正", "expression_level": None, "note": "事実確認の判定がありません"}
             if s["problem"]:
                 v = {"verdict": "削除", "expression_level": v["expression_level"] or "誇張", "note": s["problem"]}
+            elif v["verdict"] == "OK" and documents.strong_word(s["text"]):
+                # 根拠があっても、使わない方針の強い言葉は書き直させる（LLM の見落としを機械で拾う）
+                v = {**v, "verdict": "要修正", "note": documents.SOFTEN_NOTE}
             out[s["id"]] = v
     return out
 
