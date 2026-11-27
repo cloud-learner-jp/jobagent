@@ -3,7 +3,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { StatusPill } from "@/components/layout/app-header";
 import { JobsWorkspace } from "@/components/jobs/jobs-workspace";
 
-export const metadata = { title: "求人 | Job Agent" };
+export const metadata = { title: "求人採点 | Job Agent" };
 // 毎回最新の求人を表示する（ビルド時に静的生成しない）
 export const dynamic = "force-dynamic";
 

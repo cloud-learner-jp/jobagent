@@ -109,7 +109,7 @@ export function postJobFeedback(jobId: string, rating: "up" | "down", reason?: s
 }
 
 export function savePreferences(prefs: Preferences): Promise<Preferences> {
-  return postJson<Preferences>("/api/settings/preferences", prefs);
+  return postJson<Preferences>("/api/preferences", prefs);
 }
 
 export function postJobStatus(jobId: string, status: JobStatus): Promise<JobItem> {

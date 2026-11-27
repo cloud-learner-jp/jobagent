@@ -52,7 +52,7 @@ export type JobPosting = {
   postedAt: string; // ISO 8601 の日時文字列
 };
 
-// ── 求人画面（/jobs）用。backend/app/schemas.py の JobItem などと対応 ──
+// ── 求人採点（/jobs）用。backend/app/schemas.py の JobItem などと対応 ──
 // 採点の根拠にした経歴の事実。ref は "task:12" のような参照ID
 export type FactRef = {
   ref: string;
@@ -87,7 +87,7 @@ export type JobStatus = JobPosting["status"] | "archived";
 
 export type JobSample = { label: string; text: string };
 
-// 希望条件（設定画面）。backend/app/schemas.py の Preferences と対応。求人の採点だけに使う
+// 希望条件（/preferences）。backend/app/schemas.py の Preferences と対応。求人の採点だけに使う
 export const WORK_STYLES = ["フルリモート", "リモート併用", "出社"] as const;
 export const EMPLOYMENT_PREFS = ["正社員", "契約社員", "業務委託", "派遣"] as const;
 export type Preferences = {
@@ -146,7 +146,7 @@ export type Profile = { name: string | null };
 
 // ── 画面全体で使うデータをまとめた型 ─────────────────────────
 export type DashboardData = {
-  user: { name: string | null; targetRole: string | null }; // targetRole：設定画面の希望職種の先頭
+  user: { name: string | null; targetRole: string | null }; // targetRole：希望条件の希望職種の先頭
   metrics: Metric[];
   jobs: JobPosting[];
   agents: AgentInfo[];

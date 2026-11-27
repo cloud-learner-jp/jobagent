@@ -66,8 +66,8 @@ export default async function DashboardPage() {
             {data.user.targetRole ? (
               <Badge tone="primary">目標: {data.user.targetRole}</Badge>
             ) : (
-              <Link href="/settings" className="text-xs text-primary underline-offset-2 hover:underline">
-                希望条件を設定する
+              <Link href="/preferences" className="text-xs text-primary underline-offset-2 hover:underline">
+                希望条件を登録する
               </Link>
             )}
           </section>

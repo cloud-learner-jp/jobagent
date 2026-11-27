@@ -86,7 +86,7 @@ def _find(skill: str, facts: list[dict], kind: str) -> list[dict]:
 
 
 def _job_work_style(job: ParsedJob) -> str:
-    """求人の働き方を、設定画面の3択（フルリモート / リモート併用 / 出社）に寄せる"""
+    """求人の働き方を、希望条件の3択（フルリモート / リモート併用 / 出社）に寄せる"""
     w = job.work_style
     if "フルリモート" in w:
         return "フルリモート"

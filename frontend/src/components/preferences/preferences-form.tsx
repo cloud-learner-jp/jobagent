@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 希望条件の入力（設定画面）
+ * 希望条件の入力（/preferences）
  * ------------------------------------------------------------
  * ③マッチング担当が、求人の採点（最大20点分）に使う。応募書類には使わない。
  * 保存しても、すでに採点した求人の点数は変わらない（/jobs の「採点し直す」で反映）。
@@ -167,7 +167,7 @@ export function PreferencesForm({ initial, connected }: { initial: Preferences; 
               {message.ok && (
                 <>
                   。すでに採点した求人は、
-                  <Link href="/jobs" className="text-primary underline-offset-2 hover:underline">求人画面</Link>
+                  <Link href="/jobs" className="text-primary underline-offset-2 hover:underline">求人採点</Link>
                   の「採点し直す」で反映されます
                 </>
               )}
