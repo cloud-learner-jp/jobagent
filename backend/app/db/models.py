@@ -353,6 +353,39 @@ class Claim(Base):
 
 
 # ------------------------------------------------------------
+# 10-2. 応募書類（④書類作成 → ⑤事実確認 → ⑤'採用担当役 の掛け合いで作る）
+#   文ごとの根拠は claims（document_id = この表の id）に、最終版だけを1文1行で残す
+# ------------------------------------------------------------
+# pr_motivation=自己PR＋志望動機（求人ごと）
+# resume_apply=応募用の職務経歴書（短く、魅力的に）
+# resume_interview=面談用の職務経歴書（希望職種に関係する経歴を厚く）
+DOC_KIND = ("pr_motivation", "resume_apply", "resume_interview")
+DOC_STATUS = ("drafting", "done", "failed")
+
+
+class Document(TimestampMixin, Base):
+    __tablename__ = "documents"
+    __table_args__ = (
+        _in("kind", DOC_KIND, "ck_docs_kind"),
+        _in("status", DOC_STATUS, "ck_docs_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(20), primary_key=True)         # 例: D001
+    kind: Mapped[str] = mapped_column(String(30))
+    job_id: Mapped[Optional[str]] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
+    target_role: Mapped[Optional[str]] = mapped_column(String(200))       # 詳しく書く職種（希望職種）
+    status: Mapped[str] = mapped_column(String(20), default="drafting")
+    title: Mapped[Optional[str]] = mapped_column(String(200))
+    # 仕上がり：[{"heading": "...", "project": "P001"|null, "sentences": [{"text": "...", "facts": [...]}]}]
+    sections: Mapped[Optional[list]] = mapped_column(JsonType)
+    # 掛け合いの記録：[{"round": 1, "draft": [...], "checks": [...], "review": {...}}]
+    rounds: Mapped[Optional[list]] = mapped_column(JsonType)
+    dropped_sentences: Mapped[int] = mapped_column(Integer, default=0)   # 根拠が無い・誇張で外した文の数
+    error: Mapped[Optional[str]] = mapped_column(Text)
+    model: Mapped[Optional[str]] = mapped_column(String(100))
+
+
+# ------------------------------------------------------------
 # 11. 求人（フェーズ2：手動で貼り付けた求人。スクレイピングはしない）
 # ------------------------------------------------------------
 JOB_STATUS = ("new", "reviewing", "drafting", "applied", "archived")

@@ -49,7 +49,7 @@ class FactRef(CamelModel):
     """採点の根拠にした経歴の事実（例：ref="task:12", label="P001 作業：手順書の作成"）"""
     ref: str
     label: str
-    kind: Literal["usable", "learning", "vague"]
+    kind: Literal["usable", "learning", "vague", "job"]   # job=求人の本文（志望動機の根拠）
 
 
 class ReasonDetail(CamelModel):
@@ -155,3 +155,37 @@ class DashboardData(CamelModel):
     accuracy: list[AccuracyPoint]
     fact_db: FactDbSummary
     interview: InterviewProgress
+
+
+# ------------------------------------------------------------
+# 応募書類（フェーズ3）
+# ------------------------------------------------------------
+DocKind = Literal["pr_motivation", "resume_apply", "resume_interview"]
+
+
+class DocumentSentence(CamelModel):
+    text: str
+    facts: list[FactRef]           # 根拠の事実（aspiration の文は空のことがある）
+    aspiration: bool = False       # 意欲・志望の文（経験を述べない）
+    level: Optional[Literal["事実", "解釈", "誇張"]] = None   # 事実確認担当の判定
+
+
+class DocumentSection(CamelModel):
+    heading: str
+    project: Optional[str] = None  # プロジェクトの見出しなら P001 など
+    sentences: list[DocumentSentence]
+
+
+class DocumentItem(CamelModel):
+    id: str
+    kind: DocKind
+    title: str
+    job_id: Optional[str] = None
+    target_role: Optional[str] = None
+    status: Literal["drafting", "done", "failed"]
+    sections: list[DocumentSection]
+    rounds: int                    # 掛け合いの往復数
+    dropped_sentences: int         # 根拠が無い・誇張で外した文の数
+    error: Optional[str] = None
+    model: Optional[str] = None
+    created_at: Optional[str] = None
