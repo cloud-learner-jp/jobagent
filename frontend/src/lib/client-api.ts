@@ -11,7 +11,7 @@
  *   data: {"type":"text","delta":"こんに"}\n\n
  *   data: {"type":"text","delta":"ちは"}\n\n
  */
-import type { FactProject, InterviewEvent, JobEvent, JobItem, JobStatus } from "./types";
+import type { FactProject, InterviewEvent, JobEvent, JobItem, JobStatus, Preferences } from "./types";
 
 /**
  * POST して、SSE のイベントを1つずつ onEvent に渡す（インタビュー・求人の採点で共通）
@@ -87,6 +87,13 @@ export function streamRescoreJob(jobId: string, onEvent: (ev: JobEvent) => void)
   return postSse<JobEvent>(`/api/jobs/${encodeURIComponent(jobId)}/score`, {}, onEvent);
 }
 
+/** 求人の一覧を読み直す（採点の結果が届かなかったときなど） */
+export async function fetchJobs(): Promise<JobItem[]> {
+  const res = await fetch("/api/jobs", { cache: "no-store" });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  return (await res.json()) as JobItem[];
+}
+
 async function postJson<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
     method: "POST",
@@ -99,6 +106,10 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
 
 export function postJobFeedback(jobId: string, rating: "up" | "down", reason?: string): Promise<JobItem> {
   return postJson<JobItem>(`/api/jobs/${encodeURIComponent(jobId)}/feedback`, { rating, reason: reason || null });
+}
+
+export function savePreferences(prefs: Preferences): Promise<Preferences> {
+  return postJson<Preferences>("/api/settings/preferences", prefs);
 }
 
 export function postJobStatus(jobId: string, status: JobStatus): Promise<JobItem> {

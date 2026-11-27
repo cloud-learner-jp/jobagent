@@ -7,6 +7,7 @@ LLM の代わりに、簡単なキーワード照合で求人を整理し、経�
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 
 from app.agents.matcher.runner import MatchGap, MatchReason, MatchResult, ParsedJob
@@ -48,7 +49,8 @@ def parse(text: str) -> ParsedJob:
     title, company = (m.group(1), m.group(2)) if m else (first[:40], "")
     location = _field(text, "勤務地")
     work_style = ""
-    for k in ("フルリモート", "リモート週3", "週1リモート", "原則出社", "ハイブリッド"):
+    # 「原則出社、週1リモート」は出社が基本なので、原則出社を先に見る
+    for k in ("フルリモート", "原則出社", "リモート週3", "週1リモート", "ハイブリッド"):
         if k in text:
             work_style = k
             break
@@ -83,8 +85,49 @@ def _find(skill: str, facts: list[dict], kind: str) -> list[dict]:
     ][:2]
 
 
-async def demo_match(raw_text: str, facts: list[dict]) -> MatchResult:
-    await asyncio.sleep(0.8)  # 本物の LLM の待ち時間に見せる
+def _job_work_style(job: ParsedJob) -> str:
+    """求人の働き方を、設定画面の3択（フルリモート / リモート併用 / 出社）に寄せる"""
+    w = job.work_style
+    if "フルリモート" in w:
+        return "フルリモート"
+    if "原則出社" in w or not w:
+        return "出社" if w else ""
+    return "リモート併用" if "リモート" in w else "出社"
+
+
+def check_conditions(job: ParsedJob, prefs: dict) -> tuple[float, list[MatchGap]]:
+    """希望条件の点（最大20点）と、合わない点。希望が未登録なら10点"""
+    from app.services.factdb import has_preferences
+
+    if not prefs or not has_preferences(prefs):
+        return 10, []
+    checked, passed, gaps = 0, 0, []
+
+    def judge(ok: bool, text: str) -> None:
+        nonlocal checked, passed
+        checked += 1
+        if ok:
+            passed += 1
+        else:
+            gaps.append(MatchGap(text=f"希望条件：{text}", kind="missing"))
+
+    if prefs.get("salary_min") and job.salary_max:
+        judge(job.salary_max >= prefs["salary_min"], f"年収の上限 {job.salary_max}万円 が希望（{prefs['salary_min']}万円〜）に届かない")
+    style = _job_work_style(job)
+    if prefs.get("work_styles") and style:
+        judge(style in prefs["work_styles"], f"働き方（{job.work_style}）が希望に合わない")
+    if prefs.get("locations") and job.location and style != "フルリモート":
+        judge(any(loc in job.location for loc in prefs["locations"]), f"勤務地（{job.location}）が希望に合わない")
+    if prefs.get("employment_types") and job.employment_type:
+        judge(job.employment_type in prefs["employment_types"], f"雇用形態（{job.employment_type}）が希望に合わない")
+    if not checked:
+        return 10, []
+    return 20 * passed / checked, gaps
+
+
+async def demo_match(raw_text: str, facts: list[dict], prefs: dict | None = None) -> MatchResult:
+    # 本物の LLM の待ち時間に見せる。MATCHER_DEMO_DELAY（秒）で長くして、長い採点の確認にも使える
+    await asyncio.sleep(float(os.getenv("MATCHER_DEMO_DELAY") or 0.8))
     job = parse(raw_text)
     reasons: list[MatchReason] = []
     gaps: list[MatchGap] = []
@@ -110,7 +153,9 @@ async def demo_match(raw_text: str, facts: list[dict]) -> MatchResult:
                 gaps.append(MatchGap(text=f"「{s}」の経験は経歴DBに見つからない", kind="missing"))
         return weight * hit / len(skills)
 
-    score = check(job.required_skills, 60) + check(job.preferred_skills, 20) + 10  # 希望条件は未登録として10点
+    cond_score, cond_gaps = check_conditions(job, prefs or {})
+    score = check(job.required_skills, 60) + check(job.preferred_skills, 20) + cond_score
+    gaps = cond_gaps + gaps  # 希望条件に合わない点を先に出す
     hits = len(reasons)
     summary = (
         f"必須・歓迎のうち {hits} 項目に経歴の根拠あり"

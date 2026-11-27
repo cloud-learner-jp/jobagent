@@ -9,10 +9,10 @@
  *
  * 求人の収集（アラートメールなど）はフェーズ4。今は手動の貼り付けだけ（求人サイトのスクレイピングはしない）。
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ClipboardPaste, Cpu, FlaskConical, Sparkles } from "lucide-react";
 import type { JobEvent, JobItem, JobSample, JobStatus, LlmProvider } from "@/lib/types";
-import { postJobFeedback, postJobStatus, streamCreateJob, streamRescoreJob } from "@/lib/client-api";
+import { fetchJobs, postJobFeedback, postJobStatus, streamCreateJob, streamRescoreJob } from "@/lib/client-api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { JobDetailCard } from "./job-detail-card";
@@ -31,6 +31,10 @@ export function JobsWorkspace({ initialJobs, samples, provider }: Props) {
   const [progress, setProgress] = useState<{ step: ScoringStep; message?: string; jobId?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = progress !== null && progress.step !== "done";
+  // 今回の採点で、結果（job イベント）やエラーが届いたか
+  const outcome = useRef<"none" | "job" | "error">("none");
+  // 関数で読む：await の間に handle が書き換えるが、TypeScript は直前の代入（"none"）のままだと思い込むため
+  const readOutcome = () => outcome.current;
 
   // 1件を差し替える（無ければ足す）
   const upsert = (job: JobItem) =>
@@ -46,10 +50,12 @@ export function JobsWorkspace({ initialJobs, samples, provider }: Props) {
         setProgress((p) => ({ ...p, step: ev.step, message: ev.message }));
         return;
       case "job":
+        outcome.current = "job";
         upsert(ev.job);
         setProgress((p) => ({ ...p, step: "done", message: `${ev.job.id} を ${ev.job.score}点 と採点しました` }));
         return;
       case "error":
+        outcome.current = "error";
         setError(ev.message);
         return;
     }
@@ -57,11 +63,20 @@ export function JobsWorkspace({ initialJobs, samples, provider }: Props) {
 
   const run = async (start: () => Promise<void>) => {
     setError(null);
+    outcome.current = "none";
     try {
       await start();
+      if (readOutcome() === "none") {
+        // 接続が途中で切れた等。採点はバックエンドで続いていることがあるので、そう伝える
+        setError("採点の結果を受け取れませんでした。採点が続いている場合があるので、少し待ってからページを再読み込みしてください");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      // 結果が届かなかったときは一覧を読み直す（登録だけされた求人も「未採点」として出す）
+      if (readOutcome() !== "job") {
+        fetchJobs().then((list) => setJobs(sortJobs(list))).catch(() => {});
+      }
       // 失敗したときは進み具合を消す（成功時は「完了」を残す）
       setProgress((p) => (p && p.step === "done" ? p : null));
     }

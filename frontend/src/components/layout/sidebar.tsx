@@ -59,12 +59,22 @@ export function NavList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-export function SettingsItem() {
+// 設定（希望条件など）への入口。メニューの一番下
+export function SettingsItem({ onNavigate }: { onNavigate?: () => void }) {
+  const active = usePathname() === "/settings";
   return (
-    <span className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted-foreground opacity-60">
+    <Link
+      href="/settings"
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors",
+        active ? "bg-white/[0.06] text-foreground" : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground",
+      )}
+    >
       <Settings className="size-4" />
       設定
-    </span>
+    </Link>
   );
 }
 

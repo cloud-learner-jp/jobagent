@@ -82,13 +82,14 @@ async def score_job(job_id: str) -> AsyncIterator[dict]:
             raw_text = job.raw_text
             facts = factdb.matching_facts(db)
             desired = factdb.desired_conditions(db)
+            prefs = factdb.get_preferences(db)
             feedback = jobs.recent_feedback(db)
 
         yield {"type": "status", "step": "reading", "message": "求人を読んで、経歴DBと照らし合わせています"}
         if provider() == "demo":
             from app.agents.matcher.demo import demo_match
 
-            result = await demo_match(raw_text, facts)
+            result = await demo_match(raw_text, facts, prefs)
         else:
             result = await _call_llm(
                 build_user_message(raw_text=raw_text, facts=facts, desired=desired, feedback=feedback)
