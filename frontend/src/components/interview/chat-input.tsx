@@ -1,27 +1,92 @@
 "use client";
 
-import { useCallback, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUp, Mic, Square } from "lucide-react";
+import { ArrowUp, AudioLines, Mic, Square } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useVoiceInput } from "@/components/voice/use-voice-input";
 import { VoiceWave } from "@/components/voice/voice-wave";
+
+// 会話モードで、何も話さないまま聞き取りが終わったら何回で会話モードを止めるか
+// （ブラウザは数秒黙ると聞き取りを止める。ずっとマイクを開けっぱなしにしないため）
+const MAX_SILENT_TURNS = 3;
 
 type Props = {
   disabled: boolean;
   onSend: (text: string) => void;
   /** マイクで聞き取りを始める直前に呼ぶ（読み上げを止めるため） */
   onListenStart?: () => void;
+  /** エージェントの応答も読み上げも終わったか（会話モードで、聞き取りを始めてよいか） */
+  agentIdle?: boolean;
 };
 
-export function ChatInput({ disabled, onSend, onListenStart }: Props) {
+export function ChatInput({ disabled, onSend, onListenStart, agentIdle = true }: Props) {
   const [text, setText] = useState("");
+  // 会話モード：エージェントが話し終えたら自動で聞き取り、黙ったら自動で送る（ChatGPT の音声会話のような形）
+  const [conversation, setConversation] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const silentTurns = useRef(0);
+
   // 音声入力のフックから「今の入力欄の文」を読めるように ref にも入れておく
   const textRef = useRef(text);
   textRef.current = text;
   const getText = useCallback(() => textRef.current, []);
 
-  const mic = useVoiceInput({ getText, setText, onListenStart });
+  const mic = useVoiceInput({
+    getText,
+    setText,
+    onListenStart,
+    onAutoSend: (t) => {
+      silentTurns.current = 0;
+      onSend(t);
+      setText("");
+    },
+    onAutoEmpty: () => {
+      silentTurns.current += 1;
+      if (silentTurns.current >= MAX_SILENT_TURNS) {
+        setConversation(false);
+        setNotice("しばらく声が聞こえなかったので、会話モードを止めました");
+      }
+    },
+  });
+
+  // 「音声なし」やマイク非対応なら、会話モードも使えない
+  const conversationOn = conversation && mic.available;
+
+  // 会話モード：エージェントが話し終えて、入力欄が空なら、少し待って聞き取りを始める
+  // （入力欄に文があるときは、手で直している最中なので始めない）
+  const canAutoListen = conversationOn && agentIdle && !disabled && !mic.listening && !mic.error && !text.trim();
+  const startListening = mic.start; // useCallback で作られた、毎回同じ関数
+  useEffect(() => {
+    if (!canAutoListen) return;
+    const t = setTimeout(() => startListening({ auto: true }), 500);
+    return () => clearTimeout(t);
+  }, [canAutoListen, startListening]);
+
+  // マイクのエラー（許可されていない等）が出たら、会話モードは止める（何度も始め直さないように）
+  useEffect(() => {
+    if (mic.error) setConversation(false);
+  }, [mic.error]);
+
+  const toggleConversation = () => {
+    if (conversationOn) {
+      setConversation(false);
+      if (mic.auto) mic.abort();
+    } else {
+      silentTurns.current = 0;
+      setNotice(null);
+      setConversation(true);
+      // エージェントが待っているなら、押したその場で聞き取りを始める（前のエラー表示も消える）
+      if (agentIdle && !disabled && !mic.listening && !text.trim()) mic.start({ auto: true });
+    }
+  };
+
+  const onMicClick = () => {
+    // 聞き取り中なら止める（会話モードなら、そのまま送信）。
+    // 止まっているときは聞き取りを始める。エージェントが話している途中なら、それを止めて話せる
+    if (mic.listening) mic.toggle();
+    else mic.start({ auto: conversationOn });
+  };
 
   const send = () => {
     const t = text.trim();
@@ -39,18 +104,28 @@ export function ChatInput({ disabled, onSend, onListenStart }: Props) {
     }
   };
 
+  const status = mic.listening
+    ? `${mic.speaking ? "聞き取っています…" : "どうぞ話してください"}${
+        mic.auto ? "（黙ると自動で送ります。■ですぐ送信）" : "（■で止める。送る前に直せます）"
+      }`
+    : conversationOn
+      ? disabled || !agentIdle
+        ? "会話モード：インタビュアーが話し終えたら、聞き取りを始めます"
+        : "会話モード：まもなく聞き取りを始めます"
+      : null;
+
   return (
     <div>
       <div
         className={cn(
           "rounded-2xl border border-border-strong bg-card/90 p-2 pl-4 backdrop-blur",
           "focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_rgb(124_140_255/0.12)]",
-          mic.listening && "border-primary/60",
+          (mic.listening || conversationOn) && "border-primary/60",
         )}
       >
-        {/* 聞き取り中だけ、入力欄の上に波形を出す */}
+        {/* 聞き取り中（と会話モード中）は、入力欄の上に波形と状態を出す */}
         <AnimatePresence initial={false}>
-          {mic.listening && (
+          {status && (
             <motion.div
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: "auto", opacity: 1 }}
@@ -58,10 +133,8 @@ export function ChatInput({ disabled, onSend, onListenStart }: Props) {
               className="overflow-hidden"
             >
               <div className="flex items-center gap-3 pt-1 pb-0.5" role="status">
-                <VoiceWave active={mic.speaking} />
-                <span className="text-[11px] text-muted-foreground">
-                  {mic.speaking ? "聞き取っています…" : "どうぞ話してください"}（■で止める。送る前に直せます）
-                </span>
+                <VoiceWave active={mic.listening && mic.speaking} className={cn(!mic.listening && "opacity-50")} />
+                <span className="text-[11px] text-muted-foreground">{status}</span>
               </div>
             </motion.div>
           )}
@@ -80,25 +153,43 @@ export function ChatInput({ disabled, onSend, onListenStart }: Props) {
             placeholder={mic.available ? "自由に答えてください（🎤で音声入力 / Shift+Enter で改行）" : "自由に答えてください（Shift+Enter で改行）"}
             className="max-h-40 min-h-[36px] flex-1 resize-none bg-transparent py-2 text-sm outline-none placeholder:text-muted-foreground/70 field-sizing-content"
           />
-          {/* マイクは、対応ブラウザで「音声あり」のときだけ出す */}
+          {/* マイクと会話モードは、対応ブラウザで「音声あり」のときだけ出す */}
           {mic.available && (
-            <button
-              type="button"
-              onClick={mic.toggle}
-              aria-pressed={mic.listening}
-              aria-label={mic.listening ? "音声入力を止める" : "音声で入力する"}
-              title={mic.listening ? "音声入力を止める" : "音声で入力する"}
-              className={cn(
-                "relative grid size-9 shrink-0 place-items-center rounded-xl border transition-colors",
-                mic.listening
-                  ? "border-primary bg-primary/15 text-primary"
-                  : "border-border text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {/* 聞き取り中は、ボタンのまわりがゆっくり光る */}
-              {mic.listening && <span className="absolute inset-0 animate-ping rounded-xl border border-primary/60" />}
-              {mic.listening ? <Square className="size-3.5 fill-current" /> : <Mic className="size-4" />}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={toggleConversation}
+                aria-pressed={conversationOn}
+                aria-label={conversationOn ? "会話モードを終える" : "会話モード（話すだけでやり取りする）"}
+                title={conversationOn ? "会話モードを終える" : "会話モード（話すだけでやり取りする）"}
+                className={cn(
+                  "flex h-9 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-[11px] transition-colors",
+                  conversationOn
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <AudioLines className="size-4" />
+                <span className="hidden sm:inline">{conversationOn ? "会話中" : "会話"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onMicClick}
+                aria-pressed={mic.listening}
+                aria-label={mic.listening ? "音声入力を止める" : "音声で入力する"}
+                title={mic.listening ? "音声入力を止める" : "音声で入力する"}
+                className={cn(
+                  "relative grid size-9 shrink-0 place-items-center rounded-xl border transition-colors",
+                  mic.listening
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {/* 聞き取り中は、ボタンのまわりがゆっくり光る */}
+                {mic.listening && <span className="absolute inset-0 animate-ping rounded-xl border border-primary/60" />}
+                {mic.listening ? <Square className="size-3.5 fill-current" /> : <Mic className="size-4" />}
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -111,9 +202,9 @@ export function ChatInput({ disabled, onSend, onListenStart }: Props) {
           </button>
         </div>
       </div>
-      {mic.error && (
+      {(mic.error || notice) && (
         <p role="alert" className="mt-1.5 px-1 text-[11px] text-warning">
-          {mic.error}
+          {mic.error ?? notice}
         </p>
       )}
     </div>
