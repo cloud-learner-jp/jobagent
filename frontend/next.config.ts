@@ -10,6 +10,11 @@ const nextConfig: NextConfig = {
   },
   // コンテナで動かすための最小構成ビルド（AWS デプロイ時に使う）
   output: "standalone",
+  experimental: {
+    // rewrite の中継で、バックエンドからの応答を待つ上限（ミリ秒）。既定の30秒だと、
+    // 求人の採点（LLM の応答に30秒以上かかることがある）の途中で接続が切れるため延ばす
+    proxyTimeout: 180_000,
+  },
 };
 
 export default nextConfig;
