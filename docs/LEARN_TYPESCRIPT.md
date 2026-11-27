@@ -188,6 +188,16 @@ export default async function DashboardPage() {
 | `satisfies` | 形のチェックだけして、型はそのまま残す | `confidence-badge.tsx` |
 | `isComposing` | 日本語変換中の Enter で送信しない | `chat-input.tsx` |
 
+## 画面の刷新で出てくる書き方
+
+| 書き方 | 意味 | 見る場所 |
+|---|---|---|
+| `string \| null` | 「文字列か、値なし」。使う前に `if (name)` などで確かめる | `types.ts` の `Profile` |
+| `useEffect(処理, [値])` | 画面を描いた後に処理を実行。`[値]` が変わるたびに再実行、`[]` なら最初の1回だけ。`return` した関数は後片付け | `mobile-nav.tsx`、`greeting.tsx` |
+| `createPortal(部品, document.body)` | 部品を、親の外（body の直下）に描く。メニューやダイアログで使う | `mobile-nav.tsx` |
+| `motion.div`（Framer Motion） | `initial` → `animate` の状態へアニメーションする div | `fade-in.tsx`、`interview-entry-card.tsx` |
+| async のサーバーコンポーネント | 部品の中で `await` して API からデータを取ってこられる | `app-shell.tsx` |
+
 ## 練習問題（手を動かして覚える）
 
 難しい順に並べています。詰まったら AI に「ヒントだけ」聞いてみてください。
