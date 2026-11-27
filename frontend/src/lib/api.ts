@@ -9,7 +9,9 @@
  * ※ このファイルはサーバー側（page.tsx）から呼ぶ。
  *   ブラウザ側から呼ぶものは client-api.ts にある。
  */
-import type { DashboardData, FactProject, JobItem, JobSample, LlmProvider, Preferences, Profile } from "./types";
+import type {
+  DashboardData, DocumentItem, FactProject, JobItem, JobSample, LlmProvider, Preferences, Profile,
+} from "./types";
 import { mockDashboard } from "./mock";
 
 // 接続先は環境変数で切り替える（.env.local に書く）
@@ -67,6 +69,11 @@ export async function getInterviewStatus() {
 // 求人の一覧（点数の高い順）と、デモ用の求人サンプル
 export async function getJobs() {
   return getJson<JobItem[]>("/api/jobs", []);
+}
+
+// 作った応募書類（新しい順）
+export async function getDocuments() {
+  return getJson<DocumentItem[]>("/api/documents", []);
 }
 
 export async function getJobSamples() {
