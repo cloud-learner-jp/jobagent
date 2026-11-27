@@ -32,7 +32,7 @@ export function InterviewEntryCard({ progress }: { progress: InterviewProgress }
               <p className="flex items-center gap-1.5 text-[11px] text-primary">
                 <MessagesSquare className="size-3.5" />⑨ 経歴インタビュー担当
               </p>
-              <h2 className="mt-1 font-display text-lg leading-snug sm:text-xl">
+              <h2 className="mt-1 font-display text-lg font-bold leading-snug [word-break:auto-phrase] sm:text-xl">
                 {started ? "次は、ここを聞かせてください" : "まずは、あなたの経歴を聞かせてください"}
               </h2>
               {/* 次に聞きたいこと（フキダシ） */}

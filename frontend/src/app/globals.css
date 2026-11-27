@@ -37,8 +37,8 @@
   --radius-xl: var(--radius);
   --font-sans: "Geist Variable", "Noto Sans JP Variable", system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
-  /* 見出し用の力強い書体（Dela Gothic One、OFL ライセンスで商用利用可） */
-  --font-display: "Dela Gothic One", "Noto Sans JP Variable", system-ui, sans-serif;
+  /* 見出し用の丸みのある書体（Zen Maru Gothic、OFL ライセンスで商用利用可）。太さは 500 と 700 を読み込む */
+  --font-display: "Zen Maru Gothic", "Noto Sans JP Variable", system-ui, sans-serif;
 }
 
 html {
