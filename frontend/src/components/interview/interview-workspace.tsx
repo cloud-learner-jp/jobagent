@@ -18,6 +18,11 @@ import { ChatBubble } from "./chat-message";
 import { ChatInput } from "./chat-input";
 import { FactPanel } from "./fact-panel";
 import { Button } from "@/components/ui/button";
+import { useAnimate } from "motion/react";
+import { AgentAvatar } from "@/components/avatar/agent-avatar";
+import { ReactionOverlay } from "@/components/avatar/reaction-overlay";
+import { useAvatarReactions } from "@/components/avatar/use-avatar-reactions";
+import { useTheme } from "@/components/theme/theme-provider";
 
 const START = "__start__";
 
@@ -71,6 +76,11 @@ export function InterviewWorkspace({
   const [busy, setBusy] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const started = useRef<string | null>(null);
+  // アバターの状態とフキダシ（SSE のイベントで変わる）
+  const { mood, bubble, onEvent, onUserSend } = useAvatarReactions();
+  const { theme } = useTheme();
+  // 劇画テーマのトゲトゲのフキダシが出たら、チャット欄を軽く揺らす
+  const [chatScope, animateChat] = useAnimate<HTMLElement>();
 
   const refreshProjects = useCallback(async (keys: string[]) => {
     try {
@@ -85,6 +95,7 @@ export function InterviewWorkspace({
   const send = useCallback(
     async (text: string) => {
       setBusy(true);
+      if (text !== START) onUserSend();
       const assistant: AssistantMessage = {
         id: newId(),
         role: "assistant",
@@ -113,6 +124,7 @@ export function InterviewWorkspace({
         setMessages((prev) =>
           prev.map((m) => (m.id === assistant.id && m.role === "assistant" ? applyEvent(m, ev) : m)),
         );
+        onEvent(ev); // アバターも反応させる
       };
 
       try {
@@ -125,8 +137,14 @@ export function InterviewWorkspace({
         setBusy(false);
       }
     },
-    [sessionId, refreshProjects],
+    [sessionId, refreshProjects, onEvent, onUserSend],
   );
+
+  useEffect(() => {
+    if (bubble?.spiky && theme === "gekiga" && chatScope.current) {
+      void animateChat(chatScope.current, { x: [0, -7, 6, -4, 3, 0] }, { duration: 0.35 });
+    }
+  }, [bubble, theme, animateChat, chatScope]);
 
   // 画面を開いたら、エージェントから話しかけてもらう（開発時の二重実行を防ぐ）
   useEffect(() => {
@@ -148,11 +166,14 @@ export function InterviewWorkspace({
   return (
     <div className="grid h-[calc(100vh-3.5rem)] grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px]">
       {/* 左：チャット */}
-      <section className="flex min-h-0 flex-col">
+      <section ref={chatScope} className="relative flex min-h-0 flex-col">
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-6">
-          <div className="min-w-0">
-            <h1 className="font-display text-base font-bold tracking-wide">経歴インタビュー</h1>
-            <p className="hidden text-[11px] text-muted-foreground sm:block">⑨ 経歴インタビュー担当が、質問しながら経歴DBを育てます</p>
+          <div className="flex min-w-0 items-center gap-3">
+            <AgentAvatar agent="interviewer" mood={mood} size={44} />
+            <div className="min-w-0">
+              <h1 className="font-display text-base font-bold tracking-wide">経歴インタビュー</h1>
+              <p className="hidden text-[11px] text-muted-foreground sm:block">⑨ 経歴インタビュー担当が、質問しながら経歴DBを育てます</p>
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {provider === "demo" ? (
@@ -174,7 +195,11 @@ export function InterviewWorkspace({
           </div>
         </div>
 
-        <div ref={scrollRef} className="flex-1 overflow-y-auto">
+        {/* アバターの反応（劇画：フキダシ / シンプル：通知）。ヘッダーの下に重ねて出す */}
+        <div className="relative">
+          <ReactionOverlay bubble={bubble} />
+        </div>
+        <div ref={scrollRef} className="relative flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl space-y-6 px-6 py-8">
             {messages.map((m, i) => (
               <ChatBubble

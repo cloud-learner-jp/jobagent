@@ -119,6 +119,8 @@ export type InterviewEvent =
       confidence: Confidence | null;
       confidenceLabel: string;
       projectId: string | null;
+      // 作業の自主性（自主提案 / 指示 / 不明）。作業以外の保存では null
+      initiative?: string | null;
     }
   | { type: "choices"; question: string; options: string[]; allowMultiple: boolean }
   // 応答が出力上限で切れたので、サーバーが自動で続きを生成している（エラーではない）
