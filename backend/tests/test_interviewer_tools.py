@@ -52,3 +52,15 @@ def test_saved_event_carries_initiative(tools, db):
     assert out["ui"]["initiative"] == "自主提案"
     out = json.loads(tools["update_task"](task_id=out["result"]["task_id"], ownership="主担当"))
     assert out["ui"]["initiative"] == "自主提案"
+
+
+def test_recall_choices_always_end_with_dont_remember(tools):
+    """思い出すヒントには、必ず最後に「覚えていない」が付く（選ばされて推測が事実になるのを防ぐ）"""
+    out = json.loads(tools["offer_choices"](question="監視ツールは？", options=["覚えていない", "CloudWatch", "Zabbix"]))
+    assert out["ui"]["options"] == ["CloudWatch", "Zabbix", "覚えていない"]
+
+
+def test_select_choices_are_kept_as_is(tools):
+    """答えの種類が決まった質問（select）は、渡した選択肢のまま"""
+    out = json.loads(tools["offer_choices"](question="立場は？", options=["主担当", "分担", "補助"], purpose="select"))
+    assert out["ui"]["options"] == ["主担当", "分担", "補助"]
