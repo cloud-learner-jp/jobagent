@@ -198,6 +198,18 @@ export default async function DashboardPage() {
 | `motion.div`（Framer Motion） | `initial` → `animate` の状態へアニメーションする div | `fade-in.tsx`、`interview-entry-card.tsx` |
 | async のサーバーコンポーネント | 部品の中で `await` して API からデータを取ってこられる | `app-shell.tsx` |
 
+## テーマとアバターで出てくる書き方
+
+| 書き方 | 意味 | 見る場所 |
+|---|---|---|
+| Context（`createContext` / `useContext`） | 画面のあちこちで使う値（今のテーマ）を、props で渡さずに共有する | `theme-provider.tsx` |
+| 自作のフック（`use〇〇`） | `useState` や `useEffect` をまとめて、部品から使い回す | `use-avatar-reactions.ts`、`agent-avatar.tsx` の `useExpression` |
+| `useRef` | 画面を描き直さずに値を覚えておく（タイマーや時刻） | `use-avatar-reactions.ts` |
+| `useMemo` | 重い計算の結果を覚えておき、必要なときだけ計算し直す | `speed-lines.tsx` |
+| `useId` | 部品ごとに重ならない id を作る（SVG の模様の id など） | `placeholder-gekiga.tsx` |
+| `(typeof 配列)[number]` | 配列の中身から、使える値のユニオン型を作る | `lib/theme.ts` の `Theme` |
+| `value is Theme` | 「true を返したら、この値は Theme 型」と TypeScript に教える関数（型ガード） | `lib/theme.ts` の `isTheme` |
+
 ## 練習問題（手を動かして覚える）
 
 難しい順に並べています。詰まったら AI に「ヒントだけ」聞いてみてください。
