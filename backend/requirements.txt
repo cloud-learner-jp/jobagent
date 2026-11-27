@@ -6,3 +6,5 @@ psycopg[binary]>=3.1
 boto3
 strands-agents[anthropic]>=1.0   # エージェント本体＋Claude API 接続（デモモードでも import が必要）
 python-dotenv>=1.0              # backend/.env を起動時に読む
+python-docx>=1.1                # 応募書類を Word で書き出す
+reportlab>=4.0                  # 応募書類を PDF で書き出す（日本語は標準の CID フォント）
