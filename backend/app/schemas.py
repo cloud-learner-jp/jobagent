@@ -45,6 +45,50 @@ class JobPosting(CamelModel):
     posted_at: str
 
 
+class FactRef(CamelModel):
+    """採点の根拠にした経歴の事実（例：ref="task:12", label="P001 作業：手順書の作成"）"""
+    ref: str
+    label: str
+    kind: Literal["usable", "learning", "vague"]
+
+
+class ReasonDetail(CamelModel):
+    text: str
+    facts: list[FactRef]          # 1つ以上（根拠の無い理由は保存されない）
+
+
+class GapDetail(CamelModel):
+    text: str
+    kind: Literal["missing", "learning", "vague"]   # 経験なし / 自己学習で補える / 推定の事実のみ
+    facts: list[FactRef]
+
+
+class JobFeedbackInfo(CamelModel):
+    rating: Literal["up", "down"]
+    reason: Optional[str] = None
+
+
+class JobItem(JobPosting):
+    """求人画面（/jobs）用。ダッシュボードの JobPosting に詳しい情報を足したもの"""
+    scored: bool
+    match_summary: Optional[str] = None
+    reason_details: list[ReasonDetail]
+    gap_details: list[GapDetail]
+    dropped_reasons: int            # 根拠が無いので捨てた理由の数
+    required_skills: list[str]
+    preferred_skills: list[str]
+    employment_type: Optional[str] = None
+    summary: Optional[str] = None
+    feedback: Optional[JobFeedbackInfo] = None
+    scored_at: Optional[str] = None
+    scored_by: Optional[str] = None   # 採点したモデル（demo / claude-...）
+
+
+class JobSample(CamelModel):
+    label: str
+    text: str
+
+
 class AgentInfo(CamelModel):
     kind: AgentKind
     name: str

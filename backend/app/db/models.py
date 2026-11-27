@@ -279,3 +279,79 @@ class Claim(Base):
     expression_level: Mapped[Optional[str]] = mapped_column(String(10))
     verdict: Mapped[Optional[str]] = mapped_column(String(10))
     reviewer_note: Mapped[Optional[str]] = mapped_column(Text)
+
+
+# ------------------------------------------------------------
+# 11. 求人（フェーズ2：手動で貼り付けた求人。スクレイピングはしない）
+# ------------------------------------------------------------
+JOB_STATUS = ("new", "reviewing", "drafting", "applied", "archived")
+JOB_SOURCE = ("manual", "alert_mail", "rss", "api")
+RATING = ("up", "down")
+
+
+class Job(TimestampMixin, Base):
+    __tablename__ = "jobs"
+    __table_args__ = (
+        _in("status", JOB_STATUS, "ck_jobs_status"),
+        _in("source", JOB_SOURCE, "ck_jobs_source"),
+    )
+
+    id: Mapped[str] = mapped_column(String(20), primary_key=True)          # 例: J001
+    source: Mapped[str] = mapped_column(String(20), default="manual")
+    raw_text: Mapped[str] = mapped_column(Text)                            # 貼り付けた求人の本文（そのまま残す）
+    # ②解析担当が整理した項目（読み取れなければ空）
+    title: Mapped[Optional[str]] = mapped_column(String(200))
+    company: Mapped[Optional[str]] = mapped_column(String(200))
+    location: Mapped[Optional[str]] = mapped_column(String(200))
+    work_style: Mapped[Optional[str]] = mapped_column(String(100))        # 例: フルリモート
+    employment_type: Mapped[Optional[str]] = mapped_column(String(50))
+    salary_text: Mapped[Optional[str]] = mapped_column(String(100))       # 例: 550〜700万円
+    salary_min: Mapped[Optional[int]] = mapped_column(Integer)            # 万円
+    salary_max: Mapped[Optional[int]] = mapped_column(Integer)            # 万円
+    required_skills: Mapped[Optional[list]] = mapped_column(JsonType)     # ["AWS運用", ...]
+    preferred_skills: Mapped[Optional[list]] = mapped_column(JsonType)
+    summary: Mapped[Optional[str]] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="new")
+
+    matches: Mapped[list["JobMatch"]] = relationship(
+        back_populates="job", cascade="all, delete-orphan", order_by="JobMatch.id"
+    )
+    feedback: Mapped[list["JobFeedback"]] = relationship(
+        back_populates="job", cascade="all, delete-orphan", order_by="JobFeedback.id"
+    )
+
+
+class JobMatch(Base):
+    """③マッチング担当の採点。採点し直すたびに1行増える（最新の行を画面に出す。履歴は精度の検証に使う）"""
+
+    __tablename__ = "job_matches"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    score: Mapped[int] = mapped_column(Integer)                            # 0〜100
+    summary: Mapped[Optional[str]] = mapped_column(Text)                   # 一言の評価
+    # 合う理由。根拠の事実が必須：[{"text": "...", "facts": ["task:12", "tool:P001:3"]}]
+    reasons: Mapped[Optional[list]] = mapped_column(JsonType)
+    # 足りない点：[{"text": "...", "kind": "missing|learning|vague", "facts": [...]}]
+    gaps: Mapped[Optional[list]] = mapped_column(JsonType)
+    dropped_reasons: Mapped[int] = mapped_column(Integer, default=0)       # 根拠が無いので捨てた理由の数
+    model: Mapped[Optional[str]] = mapped_column(String(100))              # 採点したモデル（demo / claude-...）
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    job: Mapped[Job] = relationship(back_populates="matches")
+
+
+class JobFeedback(Base):
+    """👍👎 と理由（⑦改善担当の学習材料。次の採点のプロンプトにも渡す）"""
+
+    __tablename__ = "job_feedback"
+    __table_args__ = (_in("rating", RATING, "ck_jf_rating"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    rating: Mapped[str] = mapped_column(String(10))
+    reason: Mapped[Optional[str]] = mapped_column(Text)
+    score_at_time: Mapped[Optional[int]] = mapped_column(Integer)          # 評価したときの点数（精度の計算用）
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    job: Mapped[Job] = relationship(back_populates="feedback")
