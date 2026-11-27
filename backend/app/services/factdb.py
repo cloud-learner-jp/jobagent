@@ -35,6 +35,9 @@ from app.db.models import (
 
 CONF_LABEL = {"confirmed": "確定", "recalled": "想起", "estimated": "推定"}
 
+# 確からしさの低い順。比べるときに使う（「迷ったら低い方」のルール、ラベルを下げない判定など）
+_CONF_RANK = {"estimated": 0, "recalled": 1, "confirmed": 2}
+
 
 class FactDbError(ValueError):
     """入力値の誤り。エージェントにはこのメッセージを返して言い直させる。"""
@@ -81,19 +84,45 @@ def upsert_project(
     summary: Optional[str] = None,
     confidence: Optional[str] = None,
     source: Optional[str] = None,
+    force: bool = False,
 ) -> Project:
+    """プロジェクトを新規作成、または project_id を指定して更新する。
+
+    更新時のルール（「一部の項目を足すために呼び直したら、全体のラベルが下がった」を防ぐ）：
+      - 渡された項目（空でないもの）だけを書き換える。
+      - プロジェクト全体の confidence は **下げない**（上げるのは可）。
+        低いラベルが渡されたら、それは「今回渡した項目があいまい」という意味なので、
+        項目ごとの欄に回す：期間 → period_confidence、人数が推定 → team_size_is_estimate。
+      - source（最初に何から登録したか）は変えない。
+      - 本当に全体を下げたい／source を直したいとき（オーナーの手動修正など）は force=True。
+        エージェントのツールからは force を渡さない。
+    """
     _check(employment_type, EMPLOYMENT, "employment_type")
     _check(period_confidence, CONFIDENCE[:3], "period_confidence")
     _check(confidence, CONFIDENCE, "confidence")
     _check(source, SOURCE, "source")
 
+    period_given = bool(start_ym or end_ym)
+
     if project_id:
         p = _require_project(db, project_id)
+        if confidence and not force and _CONF_RANK[confidence] < _CONF_RANK[p.confidence]:
+            # 全体のラベルは据え置き、あいまいさは項目ごとの欄に残す（情報を捨てない）
+            if period_given and not period_confidence:
+                period_confidence = confidence
+            if team_size and team_size_is_estimate is None and confidence == "estimated":
+                team_size_is_estimate = True
+            confidence = None
+        if not force:
+            source = None
     else:
         if not title:
             raise FactDbError("新しいプロジェクトには title が必要です")
         p = Project(id=_next_project_id(db), title=title)
         db.add(p)
+        # 新規作成で期間のラベルが無ければ、全体のラベルに合わせる（推定のプロジェクトの期間が「確定」にならないように）
+        if period_given and not period_confidence:
+            period_confidence = confidence or "confirmed"
 
     fields = dict(
         title=title, company=company, client_industry=client_industry,
@@ -258,10 +287,6 @@ def record_answer(db: Session, *, session_id: str, answer: str) -> Optional[int]
         db.commit()
         return log.id
     return None
-
-
-# 確からしさの低い順。複数の事実が保存されたときは一番低いものを採る（「迷ったら低い方」のルールに合わせる）
-_CONF_RANK = {"estimated": 0, "recalled": 1, "confirmed": 2}
 
 
 def set_resulting_confidence(db: Session, *, log_id: int, confidences: list[str]) -> Optional[str]:

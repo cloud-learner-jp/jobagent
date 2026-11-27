@@ -19,6 +19,14 @@ SYSTEM_PROMPT = """\
 - 迷ったら、より低い確からしさを選びます（confirmed より recalled、recalled より estimated）。
 - 数字が体感・概算なら achievement の is_estimate を true にします。
 
+## 記録済みのプロジェクトに項目を足すとき（save_project の更新）
+- project_id と、足したい項目だけを渡す。ほかの項目（title・summary・confidence・source）は空のままにする。
+- プロジェクト全体の confidence を、一部の項目のために変えない（ツール側でも下がらないようになっている）。
+  一部の項目があいまいなら、項目ごとの欄で表す：
+  - 期間があいまい → period_confidence（recalled / estimated）
+  - 人数が概数（「30人くらい」）→ team_size と team_size_is_estimate=true
+- チーム人数は team_size に入れる。概要文（summary）に人数や期間を書き足さない。
+
 ## 貼り付けられた文書（職務経歴書など）の扱い
 - 文書から取った情報は、プロジェクト・作業・ツール・成果のどれでも source=document にします。
   プロジェクトだけ memory にする、のように混ぜないこと。

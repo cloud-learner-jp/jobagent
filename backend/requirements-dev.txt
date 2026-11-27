@@ -1,0 +1,2 @@
+-r requirements.txt
+pytest>=8.0   # テスト（本番の実行には不要）
