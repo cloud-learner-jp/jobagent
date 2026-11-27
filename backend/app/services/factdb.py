@@ -27,6 +27,7 @@ from app.db.models import (
     Episode,
     InterviewLog,
     Learning,
+    Profile,
     Project,
     ProjectTool,
     Task,
@@ -318,6 +319,8 @@ def list_projects(db: Session) -> list[Project]:
                 selectinload(Project.episodes),
             )
             .order_by(Project.start_ym.desc().nulls_last(), Project.id.desc())
+            # 同じセッションで読み込み済みでも、作業・ツールなどの一覧を DB から読み直す
+            .execution_options(populate_existing=True)
         )
     )
 
@@ -363,3 +366,59 @@ def confidence_summary(db: Session) -> dict[str, int]:
                 counts[conf] += n
     counts["learned"] = db.scalar(select(func.count()).select_from(Learning)) or 0
     return counts
+
+
+# ------------------------------------------------------------
+# プロフィール・インタビューの進み具合（ダッシュボード用）
+# ------------------------------------------------------------
+def profile_name(db: Session) -> Optional[str]:
+    """profile テーブルの名前。未登録・空なら None（画面では名前を出さない）"""
+    name = db.scalar(select(Profile.name).order_by(Profile.id).limit(1))
+    return name.strip() if name and name.strip() else None
+
+
+# 1プロジェクトで埋めたい項目。インタビューの進め方（プロンプト）と同じ順番にしてある
+# （項目名, 埋まっているか判定する関数, まだ無いときの質問。{title} にプロジェクト名が入る）
+_PROJECT_ITEMS: list[tuple[str, object, str]] = [
+    ("期間", lambda p: bool(p.start_ym), "「{title}」には、いつ頃から関わっていましたか？"),
+    ("雇用形態", lambda p: bool(p.employment_type), "「{title}」での雇用形態（正社員・SES など）は？"),
+    ("立場・役割", lambda p: bool(p.role), "「{title}」では、どんな立場・役割でしたか？"),
+    ("チーム人数", lambda p: p.team_size is not None, "「{title}」のチームは何人くらいでしたか？"),
+    ("作業", lambda p: bool(p.tasks), "「{title}」で、実際にどんな作業をしていましたか？"),
+    ("ツール", lambda p: bool(p.tools), "「{title}」で使っていたツールや技術は？"),
+    ("成果", lambda p: bool(p.achievements), "「{title}」での成果や、数字で言えることは？"),
+]
+
+
+def interview_progress(db: Session) -> dict:
+    """経歴DBの充実度（0〜100）と、次に聞きたいことを返す。
+
+    充実度 = 全プロジェクトの「埋めたい項目」のうち、埋まっている割合。
+    次の質問 = 新しいプロジェクトから順に見て、最初に見つかった未入力の項目。
+    確からしさ（確定・想起・推定）は問わない。「聞いたかどうか」の指標。
+    """
+    projects = list_projects(db)
+    if not projects:
+        return {
+            "completeness": 0, "filled_items": 0, "total_items": 0,
+            "next_question": "まずは直近のお仕事について。どんな現場で、どんな仕事をしていましたか？",
+            "next_topic": "最初のプロジェクト", "project_id": None,
+        }
+
+    filled = 0
+    next_q: Optional[tuple[str, str, str]] = None
+    for p in projects:
+        for topic, is_filled, question in _PROJECT_ITEMS:
+            if is_filled(p):
+                filled += 1
+            elif next_q is None:
+                next_q = (topic, question.format(title=p.title), p.id)
+
+    total = len(projects) * len(_PROJECT_ITEMS)
+    if next_q is None:
+        next_q = ("エピソード", "どのプロジェクトでも構いません。印象に残っている出来事を聞かせてください。", None)
+    topic, question, project_id = next_q
+    return {
+        "completeness": round(filled / total * 100), "filled_items": filled, "total_items": total,
+        "next_question": question, "next_topic": topic, "project_id": project_id,
+    }

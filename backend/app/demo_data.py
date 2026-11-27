@@ -3,16 +3,17 @@
 
 バックエンドから返していることが分かるよう、フロントのモックと少しだけ内容を変えている
 （ユーザー名の後ろに "(API)" が付く）。
-経歴ファクトDBの集計（factDb）だけは、実際のDBから数えた値を返す。
+経歴ファクトDBの集計（factDb）・インタビューの進み具合（interview）・ユーザー名（profile）は、実際のDBから読む。
 """
 from app.db.session import SessionLocal
-from app.services.factdb import confidence_summary
+from app.services.factdb import confidence_summary, interview_progress, profile_name
 from app.schemas import (
     AccuracyPoint,
     ActivityEvent,
     AgentInfo,
     DashboardData,
     FactDbSummary,
+    InterviewProgress,
     JobPosting,
     Metric,
     User,
@@ -20,8 +21,11 @@ from app.schemas import (
 
 
 def build_dashboard() -> DashboardData:
+    with SessionLocal() as db:
+        name = profile_name(db)
+        progress = InterviewProgress(**interview_progress(db))
     return DashboardData(
-        user=User(name="山田 太郎 (API)", target_role="AWSクラウドエンジニア"),
+        user=User(name=name, target_role="AWSクラウドエンジニア"),
         metrics=[
             Metric(label="今日の新着", value="12", delta="+4", trend="up", hint="昨日比"),
             Metric(label="おすすめ", value="3", delta="80点以上", trend="flat", hint="マッチ度"),
@@ -72,6 +76,7 @@ def build_dashboard() -> DashboardData:
             for i, (a, c) in enumerate([(52, 8), (58, 14), (61, 19), (66, 27), (70, 33), (72, 41), (78, 50)])
         ],
         fact_db=_fact_db_summary(),
+        interview=progress,
     )
 
 
