@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 求人画面（/jobs）
+ * 求人採点（/jobs）
  * ------------------------------------------------------------
  * 1. 求人の本文を貼り付けて「採点する」
  * 2. ③マッチング担当が、経歴DBの「使ってよい事実」と照らし合わせて 0〜100点で採点（進み具合を SSE で表示）
@@ -119,7 +119,7 @@ export function JobsWorkspace({ initialJobs, samples, provider }: Props) {
     <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold">求人</h1>
+          <h1 className="font-display text-2xl font-bold">求人採点</h1>
           <p className="mt-1 text-xs text-muted-foreground">
             ③マッチング担当が、経歴DBの「書類に使える事実」だけを根拠に採点します（推定の事実は根拠にしません）
           </p>

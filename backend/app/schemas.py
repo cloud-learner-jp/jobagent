@@ -69,7 +69,7 @@ class JobFeedbackInfo(CamelModel):
 
 
 class JobItem(JobPosting):
-    """求人画面（/jobs）用。ダッシュボードの JobPosting に詳しい情報を足したもの"""
+    """求人採点（/jobs）用。ダッシュボードの JobPosting に詳しい情報を足したもの"""
     scored: bool
     match_summary: Optional[str] = None
     reason_details: list[ReasonDetail]
@@ -113,7 +113,7 @@ class AccuracyPoint(CamelModel):
 
 class User(CamelModel):
     name: Optional[str] = None   # profile テーブルの名前。未登録なら None（画面では名前を省く）
-    target_role: Optional[str] = None   # 設定画面の希望職種の先頭。未設定なら None
+    target_role: Optional[str] = None   # 希望条件の希望職種の先頭。未設定なら None
 
 
 class Profile(CamelModel):
@@ -121,7 +121,7 @@ class Profile(CamelModel):
 
 
 class Preferences(CamelModel):
-    """希望条件（設定画面）。求人の採点だけに使い、応募書類には使わない"""
+    """希望条件（/preferences）。求人の採点だけに使い、応募書類には使わない"""
     desired_roles: list[str] = []
     salary_min: Optional[int] = None          # 年収の下限（万円）
     work_styles: list[Literal["フルリモート", "リモート併用", "出社"]] = []
