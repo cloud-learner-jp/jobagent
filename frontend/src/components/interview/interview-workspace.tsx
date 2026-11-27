@@ -76,13 +76,15 @@ export function InterviewWorkspace({
   const [projects, setProjects] = useState<FactProject[]>(initialProjects);
   const [highlight, setHighlight] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  // 読み上げ中か（順番待ちの文も含む）。会話モードでは、話し終えてから聞き取りを始める
+  const [voiceActive, setVoiceActive] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const started = useRef<string | null>(null);
   // アバターの状態とフキダシ（SSE のイベントで変わる）。音声ありなら、口パクは読み上げに合わせる
   const { enabled: voiceOn } = useVoice();
   const { mood, bubble, onEvent, onUserSend, setSpeaking } = useAvatarReactions({ voiceDriven: voiceOn });
   // エージェントの発言を、文ごとに読み上げる（音声なしのときは何もしない）
-  const speech = useSpeechStream({ onSpeakingChange: setSpeaking });
+  const speech = useSpeechStream({ onSpeakingChange: setSpeaking, onActiveChange: setVoiceActive });
   const { theme } = useTheme();
   // 劇画テーマのトゲトゲのフキダシが出たら、チャット欄を軽く揺らす
   const [chatScope, animateChat] = useAnimate<HTMLElement>();
@@ -104,6 +106,7 @@ export function InterviewWorkspace({
         onUserSend();
         speech.cancel(); // ユーザーが答えたら、前の発言の読み上げは止める
       }
+      speech.begin(); // これから届く応答は読み上げる
       const assistant: AssistantMessage = {
         id: newId(),
         role: "assistant",
@@ -225,8 +228,14 @@ export function InterviewWorkspace({
         </div>
 
         <div className="mx-auto w-full max-w-3xl px-6 pb-6">
-          {/* マイクを使い始めたら読み上げを止める（エージェントの声を拾わないように） */}
-          <ChatInput disabled={busy} onSend={send} onListenStart={speech.cancel} />
+          {/* マイクを使い始めたら読み上げを止める（エージェントの声を拾わないように）。
+              agentIdle：応答も読み上げも終わった＝会話モードで聞き取りを始めてよい */}
+          <ChatInput
+            disabled={busy}
+            onSend={send}
+            onListenStart={speech.cancel}
+            agentIdle={!busy && !voiceActive}
+          />
           <p className="mt-2 text-center text-[11px] text-muted-foreground/70">
             覚えていないことは「覚えていない」で大丈夫です。推測で埋めることはしません。
           </p>
