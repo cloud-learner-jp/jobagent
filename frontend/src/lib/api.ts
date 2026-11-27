@@ -9,7 +9,7 @@
  * ※ このファイルはサーバー側（page.tsx）から呼ぶ。
  *   ブラウザ側から呼ぶものは client-api.ts にある。
  */
-import type { DashboardData, FactProject, LlmProvider } from "./types";
+import type { DashboardData, FactProject, LlmProvider, Profile } from "./types";
 import { mockDashboard } from "./mock";
 
 // 接続先は環境変数で切り替える（.env.local に書く）
@@ -62,4 +62,9 @@ export async function getFactProjects() {
 
 export async function getInterviewStatus() {
   return getJson<{ provider: LlmProvider }>("/api/interview/status", { provider: "demo" });
+}
+
+// 右上のアバター用。バックエンドに接続できなければ名前なし（null）として扱う
+export async function getProfile() {
+  return getJson<Profile>("/api/profile", { name: null });
 }

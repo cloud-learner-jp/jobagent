@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "@fontsource-variable/noto-sans-jp";
+// 見出し用の書体（日本語の文字も含む。使った文字の分だけ読み込まれる）
+import "@fontsource/dela-gothic-one";
 import "./globals.css";
+import { MotionProvider } from "@/components/motion/motion-provider";
 
 export const metadata: Metadata = {
   title: "Job Agent",
@@ -16,7 +19,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ja">
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        <MotionProvider>{children}</MotionProvider>
+      </body>
     </html>
   );
 }

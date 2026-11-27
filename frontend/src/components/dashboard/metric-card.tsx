@@ -10,6 +10,8 @@
 import { ArrowUpRight, ArrowDownRight, Minus } from "lucide-react";
 import type { Metric } from "@/lib/types";
 import { Card } from "@/components/ui/card";
+import { CountUp } from "@/components/motion/count-up";
+import { FadeIn } from "@/components/motion/fade-in";
 import { cn } from "@/lib/utils";
 
 // props の型。「metric と index を受け取る部品です」という宣言
@@ -25,34 +27,35 @@ export function MetricCard({ metric, index }: MetricCardProps) {
     metric.trend === "up" ? ArrowUpRight : metric.trend === "down" ? ArrowDownRight : Minus;
 
   return (
-    <Card
-      className="animate-rise relative overflow-hidden p-5"
-      // style で少しずつ表示を遅らせる（index は 0,1,2…）
-      style={{ animationDelay: `${index * 60}ms` }}
-    >
-      <p className="text-xs text-muted-foreground">{metric.label}</p>
-      <p className="mt-2 font-mono text-3xl font-semibold tracking-tight">{metric.value}</p>
+    // index で少しずつ表示を遅らせる（index は 0,1,2…）
+    <FadeIn delay={0.15 + index * 0.08} className="h-full">
+      <Card className="group relative h-full overflow-hidden p-4 transition-colors hover:border-border-strong sm:p-5">
+        <p className="text-xs text-muted-foreground">{metric.label}</p>
+        <p className="mt-2 font-mono text-2xl font-semibold tracking-tight sm:text-3xl">
+          <CountUp value={metric.value} />
+        </p>
 
-      {/* delta が無いときは何も表示しない（&& の条件付き表示） */}
-      {metric.delta && (
-        <div className="mt-2 flex items-center gap-1.5 text-xs">
-          <span
-            className={cn(
-              "inline-flex items-center gap-0.5 font-medium",
-              metric.trend === "up" && "text-success",
-              metric.trend === "down" && "text-danger",
-              metric.trend === "flat" && "text-muted-foreground",
-            )}
-          >
-            <TrendIcon className="size-3.5" />
-            {metric.delta}
-          </span>
-          <span className="text-muted-foreground">{metric.hint}</span>
-        </div>
-      )}
+        {/* delta が無いときは何も表示しない（&& の条件付き表示） */}
+        {metric.delta && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs">
+            <span
+              className={cn(
+                "inline-flex items-center gap-0.5 font-medium",
+                metric.trend === "up" && "text-success",
+                metric.trend === "down" && "text-danger",
+                metric.trend === "flat" && "text-muted-foreground",
+              )}
+            >
+              <TrendIcon className="size-3.5" />
+              {metric.delta}
+            </span>
+            <span className="text-muted-foreground">{metric.hint}</span>
+          </div>
+        )}
 
-      {/* 右上の装飾 */}
-      <div className="pointer-events-none absolute -right-8 -top-8 size-24 rounded-full bg-primary/10 blur-2xl" />
-    </Card>
+        {/* 右上の装飾 */}
+        <div className="pointer-events-none absolute -right-8 -top-8 size-24 rounded-full bg-primary/10 blur-2xl transition-opacity group-hover:opacity-100 sm:opacity-70" />
+      </Card>
+    </FadeIn>
   );
 }

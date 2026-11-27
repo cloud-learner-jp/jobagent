@@ -1,6 +1,6 @@
 import { getFactProjects, getInterviewStatus } from "@/lib/api";
-import { Sidebar } from "@/components/dashboard/sidebar";
-import { AppHeader, StatusPill } from "@/components/app-header";
+import { AppShell } from "@/components/layout/app-shell";
+import { StatusPill } from "@/components/layout/app-header";
 import { InterviewWorkspace } from "@/components/interview/interview-workspace";
 
 export const metadata = { title: "経歴インタビュー | Job Agent" };
@@ -15,12 +15,8 @@ export default async function InterviewPage() {
   ]);
 
   return (
-    <div className="bg-grid flex min-h-screen">
-      <Sidebar />
-      <main className="min-w-0 flex-1">
-        <AppHeader initial="山" status={<StatusPill>インタビュー担当 稼働中</StatusPill>} />
-        <InterviewWorkspace initialProjects={projects} provider={status.provider} />
-      </main>
-    </div>
+    <AppShell status={<StatusPill>インタビュー担当 稼働中</StatusPill>}>
+      <InterviewWorkspace initialProjects={projects} provider={status.provider} />
+    </AppShell>
   );
 }
