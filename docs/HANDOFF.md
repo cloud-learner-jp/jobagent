@@ -57,7 +57,7 @@ claude.ai のチャットで設計・実装してきた内容を、Claude Code �
     （プロジェクトの基本情報まで。作業・ツール・成果の詳細はこれから1件ずつ詰める）
 - 画面の刷新・ダークテーマ版（PR: feature/ui-refresh）
   - 背景にゆっくり動くオーロラ、稼働中エージェントの縁を回る光、`motion`（Framer Motion）で表示時のふわっと表示と数字のカウントアップ
-  - 見出しは Dela Gothic One（`@fontsource/dela-gothic-one`、OFL）。色は増やさず `--primary` と `--accent-cyan` のみ
+  - 見出しは Zen Maru Gothic（`@fontsource/zen-maru-gothic`、OFL。丸みのある書体。2026-11-27 に Dela Gothic One から変更）。色は増やさず `--primary` と `--accent-cyan` のみ
   - 狭い画面（`lg` 未満）はヘッダーのメニューボタンから全ページへ移動できる。390px 幅で横のはみ出しが無いことを確認
   - ダッシュボードの見出しの下に、インタビューへの入口カード（簡易な丸顔アバター・次に聞きたいこと・充実度ゲージ・光るボタン）
     - 充実度と次の質問は `factdb.interview_progress`：1プロジェクト7項目（期間・雇用形態・立場・人数・作業・ツール・成果）の埋まり具合
