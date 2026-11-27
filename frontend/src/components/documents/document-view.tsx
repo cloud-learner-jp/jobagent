@@ -5,10 +5,11 @@
  * ------------------------------------------------------------
  * - 見出しごとに文を表示。「根拠を表示」で、文ごとに根拠の事実（参照ID・説明）のチップを出す
  * - 全文コピー・見出しごとのコピー（応募フォームに貼り付ける用）
+ * - Word・PDF のダウンロード（根拠の参照IDは入らない。提出用）
  * - 根拠が無い・誇張で外した文の数を出す（外した文そのものは仕上がりに残さない）
  */
 import { useState } from "react";
-import { Check, Copy, Eye, EyeOff, FileText, ShieldCheck } from "lucide-react";
+import { Check, Copy, Download, Eye, EyeOff, FileText, ShieldCheck } from "lucide-react";
 import type { DocumentItem, FactRef } from "@/lib/types";
 import { DOC_KINDS, documentToText, sectionToText } from "@/lib/documents";
 import { Badge } from "@/components/ui/badge";
@@ -66,12 +67,21 @@ export function DocumentView({ doc }: { doc: DocumentItem }) {
             </span>
           </div>
         </div>
-        <div className="flex shrink-0 gap-1">
+        <div className="flex shrink-0 flex-wrap gap-1">
           <Button size="sm" variant="ghost" onClick={() => setShowFacts((v) => !v)} aria-pressed={showFacts}>
             {showFacts ? <EyeOff /> : <Eye />}
             根拠を{showFacts ? "隠す" : "表示"}
           </Button>
           <CopyButton text={documentToText(doc)} label="全文コピー" />
+          {/* ダウンロード：/api/... は next.config.ts の rewrites でバックエンドへ。ファイル名はバックエンドが付ける */}
+          {(["docx", "pdf"] as const).map((f) => (
+            <Button key={f} size="sm" variant="secondary" asChild>
+              <a href={`/api/documents/${encodeURIComponent(doc.id)}/export?format=${f}`} download>
+                <Download />
+                {f === "docx" ? "Word" : "PDF"}
+              </a>
+            </Button>
+          ))}
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
