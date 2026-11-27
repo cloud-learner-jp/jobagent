@@ -307,3 +307,47 @@ export type DocumentItem = {
   companyUrl: string | null;
   company: CompanyInfo | null; // 企業研究（無ければ null）
 };
+
+// 書類作成の掛け合いで、画面（SSE）に流れてくるイベント（backend/app/agents/documents/runner.py の先頭と対応）
+export type DebateAgent = "parser" | "writer" | "fact_checker" | "recruiter";
+
+export type DraftSentenceView = {
+  id: string; // 「見出し番号-文番号」（例：2-3）
+  text: string;
+  facts: string[]; // 書く役が付けた参照ID（そのまま）
+  aspiration: boolean;
+  refs: FactRef[]; // そのうち、使ってよい事実として確かめられたもの
+  problem: string | null; // 機械の確認で見つかった問題（根拠なし など）
+};
+
+export type DraftSectionView = { heading: string; project: string | null; sentences: DraftSentenceView[] };
+
+export type SentenceCheck = {
+  id: string;
+  expressionLevel: "事実" | "解釈" | "誇張" | null;
+  verdict: "OK" | "要修正" | "削除";
+  note: string;
+};
+
+export type ReviewComment = { target: string; comment: string; facts: string[] };
+
+export type DocumentEvent =
+  | { type: "created"; documentId: string }
+  | { type: "status"; agent: DebateAgent; round: number; message: string }
+  | { type: "company"; company: CompanyInfo }
+  | { type: "notice"; message: string }
+  | { type: "draft"; round: number; sections: DraftSectionView[] }
+  | { type: "check"; round: number; rejected: number; checks: SentenceCheck[] }
+  | { type: "review"; round: number; satisfied: boolean; verdictLine: string; comments: ReviewComment[] }
+  | { type: "document"; document: DocumentItem }
+  | { type: "error"; message: string }
+  | { type: "done" };
+
+// 書類を作るときに送るもの（backend/app/api/documents.py の CreateDocumentRequest と対応）
+export type CreateDocumentInput = {
+  kind: DocKind;
+  jobId: string | null;
+  targetRole: string | null;
+  companyUrl: string | null;
+  companyText: string | null;
+};

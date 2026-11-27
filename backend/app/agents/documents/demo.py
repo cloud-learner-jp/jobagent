@@ -58,13 +58,18 @@ _IDEAL = ("求める", "人物像", "こんな方", "歓迎", "求めている")
 _VALUES = ("価値観", "バリュー", "Value", "行動指針", "大切に", "ミッション", "Mission", "ビジョン")
 
 
+_HEADINGS = _IDEAL + _VALUES + ("事業", "会社概要", "採用情報")
+
+
 def _pick(lines: list[str], keys: tuple[str, ...]) -> list[str]:
-    """見出しの行（キーワードを含む行）の次の行から、短い行を拾う"""
+    """見出しの行（キーワードを含む行）の次の行から、次の見出しまでの短い行を拾う"""
     out = []
     for i, ln in enumerate(lines):
         if any(k in ln for k in keys):
             for nxt in lines[i + 1:i + 4]:
-                if 4 <= len(nxt) <= 40 and not any(k in nxt for k in keys) and nxt not in out:
+                if any(k in nxt for k in _HEADINGS):
+                    break  # 次の見出しに来たら終わり
+                if 4 <= len(nxt) <= 40 and nxt not in out:
                     out.append(nxt)
     return out[:4]
 
@@ -90,9 +95,13 @@ class DemoAgents:
     async def analyze(self, message: str, ctx: dict) -> CompanyAnalysis:
         await _wait()
         lines = [ln.strip() for ln in (ctx.get("page_text") or "").splitlines() if ln.strip()]
-        title = (ctx.get("page_title") or "").split("|")[0].split("｜")[0].strip()
+        # 会社名：ページのタイトル（貼り付けなら1行目）の「｜」より前。「株式会社」を含む言葉を優先
+        head = (ctx.get("page_title") or (lines[0] if lines else "")).split("|")[0].split("｜")[0].strip()
+        company = next((w for w in head.split() if "株式会社" in w), head)
+        # 事業：「事業」を含む、文として書かれた行（見出しの「私たちの事業」は除く）
+        business = next((ln for ln in lines if "事業" in ln and ln.endswith("。") and len(ln) <= 80), "")
         return CompanyAnalysis(
-            company=title, business=next((ln for ln in lines if "事業" in ln and len(ln) <= 80), ""),
+            company=company, business=business,
             ideal_candidate=_pick(lines, _IDEAL), values=_pick(lines, _VALUES),
         )
 

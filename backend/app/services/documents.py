@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+from datetime import timezone
 from typing import Optional
 
 from sqlalchemy import delete, select
@@ -217,6 +218,13 @@ def fail(db: Session, doc: Document, message: str) -> None:
     db.commit()
 
 
+def _utc_iso(dt) -> Optional[str]:
+    """SQLite の時刻はタイムゾーン無しの UTC で返ってくる。画面が日本時間に直せるよう、UTC と明記する"""
+    if dt is None:
+        return None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat()
+
+
 def document_to_dict(doc: Document) -> dict:
     """画面用（schemas.DocumentItem の形）"""
     db = object_session(doc)
@@ -235,5 +243,5 @@ def document_to_dict(doc: Document) -> dict:
         "dropped_sentences": doc.dropped_sentences or 0,
         "error": doc.error,
         "model": doc.model,
-        "created_at": doc.created_at.isoformat() if doc.created_at else None,
+        "created_at": _utc_iso(doc.created_at),
     }

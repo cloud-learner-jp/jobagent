@@ -19,6 +19,7 @@ import { useTheme } from "@/components/theme/theme-provider";
 import { SpeedLines } from "@/components/gekiga/speed-lines";
 import { SimpleFace } from "./placeholder-simple";
 import { GekigaFace } from "./placeholder-gekiga";
+import { AgentAccessory } from "./agent-accessory";
 
 // 状態ごとの動き（motion の animate に渡す）
 const MOTION: Record<AvatarMood, TargetAndTransition> = {
@@ -108,6 +109,8 @@ function Face({ theme, agent, expression }: { theme: Theme; agent: AvatarAgent; 
     <>
       {/* 下：仮の SVG（常に描く。今の表情の画像が無ければ、これが見える） */}
       {theme === "gekiga" ? <GekigaFace expression={expression} /> : <SimpleFace expression={expression} />}
+      {/* エージェントごとの小物（帽子・メガネ・ペン）。同じ顔でも誰か見分けられるように */}
+      <AgentAccessory agent={agent} theme={theme} />
 
       {/* 上：5つの表情の画像を最初にまとめて読み込み、今の表情だけを見せる。
           口パクで talk と normal を素早く切り替えても、読み直しによるちらつきが出ない */}
