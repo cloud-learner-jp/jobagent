@@ -57,7 +57,7 @@ export type JobPosting = {
 export type FactRef = {
   ref: string;
   label: string;
-  kind: "usable" | "learning" | "vague";
+  kind: "usable" | "learning" | "vague" | "job"; // job=求人の本文（志望動機の根拠）
 };
 
 export type ReasonDetail = { text: string; facts: FactRef[] };
@@ -259,3 +259,36 @@ export type FactProject = {
 };
 
 export type LlmProvider = "demo" | "anthropic" | "bedrock";
+
+// ------------------------------------------------------------
+// 応募書類（フェーズ3）。backend/app/schemas.py の DocumentItem と対応
+// ------------------------------------------------------------
+export type DocKind = "pr_motivation" | "resume_apply" | "resume_interview";
+
+export type DocumentSentence = {
+  text: string;
+  facts: FactRef[]; // 根拠の事実（意欲・志望の文は空のことがある）
+  aspiration: boolean;
+  level: "事実" | "解釈" | "誇張" | null;
+};
+
+export type DocumentSection = {
+  heading: string;
+  project: string | null;
+  sentences: DocumentSentence[];
+};
+
+export type DocumentItem = {
+  id: string;
+  kind: DocKind;
+  title: string;
+  jobId: string | null;
+  targetRole: string | null;
+  status: "drafting" | "done" | "failed";
+  sections: DocumentSection[];
+  rounds: number;
+  droppedSentences: number;
+  error: string | null;
+  model: string | null;
+  createdAt: string | null;
+};
