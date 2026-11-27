@@ -113,11 +113,21 @@ class AccuracyPoint(CamelModel):
 
 class User(CamelModel):
     name: Optional[str] = None   # profile テーブルの名前。未登録なら None（画面では名前を省く）
-    target_role: str
+    target_role: Optional[str] = None   # 設定画面の希望職種の先頭。未設定なら None
 
 
 class Profile(CamelModel):
     name: Optional[str] = None
+
+
+class Preferences(CamelModel):
+    """希望条件（設定画面）。求人の採点だけに使い、応募書類には使わない"""
+    desired_roles: list[str] = []
+    salary_min: Optional[int] = None          # 年収の下限（万円）
+    work_styles: list[Literal["フルリモート", "リモート併用", "出社"]] = []
+    locations: list[str] = []
+    employment_types: list[Literal["正社員", "契約社員", "業務委託", "派遣"]] = []
+    notes: Optional[str] = None               # 重視すること・避けたいこと
 
 
 class InterviewProgress(CamelModel):

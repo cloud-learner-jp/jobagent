@@ -145,3 +145,30 @@ def test_score_job_event_is_camel_case(monkeypatch, session_factory, career):
     assert [e["type"] for e in events] == ["status", "status", "job", "done"]
     job = events[2]["job"]
     assert "reasonDetails" in job and "workStyle" in job and "reason_details" not in job
+
+
+# ---- 希望条件（設定画面） ----
+def test_preferences_roundtrip_and_validation(db):
+    assert factdb.desired_conditions(db) == {}          # 未登録なら空（採点では10点）
+    saved = factdb.save_preferences(
+        db, desired_roles=["AWSエンジニア", " ", "AWSエンジニア"], salary_min=600,
+        work_styles=["フルリモート", "ずっと家"], locations=["東京"], employment_types=["正社員"], notes="  夜勤は避けたい ",
+    )
+    assert saved["desired_roles"] == ["AWSエンジニア"]   # 空・重複を除く
+    assert saved["work_styles"] == ["フルリモート"]       # 決まった選択肢だけ
+    assert saved["notes"] == "夜勤は避けたい"
+    assert factdb.desired_conditions(db)["年収の下限（万円）"] == 600
+    with pytest.raises(factdb.FactDbError):
+        factdb.save_preferences(db, desired_roles=[], salary_min=0, work_styles=[], locations=[], employment_types=[], notes=None)
+
+
+def test_demo_conditions_score_and_gaps():
+    from app.agents.matcher.demo import check_conditions
+
+    job = parse(SAMPLES[2]["text"])   # 渋谷・原則出社・500〜650万円
+    assert check_conditions(job, {}) == (10, [])
+    prefs = {"desired_roles": [], "salary_min": 700, "work_styles": ["フルリモート", "リモート併用"],
+             "locations": ["大阪"], "employment_types": ["正社員"], "notes": None}
+    score, gaps = check_conditions(job, prefs)
+    assert score == 5                                   # 4項目中、雇用形態だけ合う
+    assert all(g.text.startswith("希望条件：") and g.kind == "missing" for g in gaps) and len(gaps) == 3

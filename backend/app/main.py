@@ -7,7 +7,7 @@ Job Agent API（FastAPI）
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.interview import router as interview_router
@@ -15,7 +15,7 @@ from app.api.jobs import router as jobs_router
 from app.db.init_db import init_db
 from app.db.session import SessionLocal
 from app.demo_data import build_dashboard
-from app.schemas import DashboardData, Profile
+from app.schemas import DashboardData, Preferences, Profile
 from app.services import factdb
 
 
@@ -54,3 +54,19 @@ def get_dashboard() -> DashboardData:
 def get_profile() -> Profile:
     with SessionLocal() as db:
         return Profile(name=factdb.profile_name(db))
+
+
+# 希望条件（設定画面）。求人の採点で使う
+@app.get("/api/settings/preferences", response_model=Preferences, response_model_by_alias=True)
+def get_preferences() -> Preferences:
+    with SessionLocal() as db:
+        return Preferences(**factdb.get_preferences(db))
+
+
+@app.post("/api/settings/preferences", response_model=Preferences, response_model_by_alias=True)
+def save_preferences(req: Preferences) -> Preferences:
+    with SessionLocal() as db:
+        try:
+            return Preferences(**factdb.save_preferences(db, **req.model_dump()))
+        except factdb.FactDbError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e

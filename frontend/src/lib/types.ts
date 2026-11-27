@@ -87,6 +87,18 @@ export type JobStatus = JobPosting["status"] | "archived";
 
 export type JobSample = { label: string; text: string };
 
+// 希望条件（設定画面）。backend/app/schemas.py の Preferences と対応。求人の採点だけに使う
+export const WORK_STYLES = ["フルリモート", "リモート併用", "出社"] as const;
+export const EMPLOYMENT_PREFS = ["正社員", "契約社員", "業務委託", "派遣"] as const;
+export type Preferences = {
+  desiredRoles: string[];
+  salaryMin: number | null; // 年収の下限（万円）
+  workStyles: (typeof WORK_STYLES)[number][];
+  locations: string[];
+  employmentTypes: (typeof EMPLOYMENT_PREFS)[number][];
+  notes: string | null;
+};
+
 // 求人の採点の進み具合（SSE で届く）。backend/app/agents/matcher/runner.py と対応
 export type JobEvent =
   | { type: "created"; jobId: string }
@@ -134,7 +146,7 @@ export type Profile = { name: string | null };
 
 // ── 画面全体で使うデータをまとめた型 ─────────────────────────
 export type DashboardData = {
-  user: { name: string | null; targetRole: string };
+  user: { name: string | null; targetRole: string | null }; // targetRole：設定画面の希望職種の先頭
   metrics: Metric[];
   jobs: JobPosting[];
   agents: AgentInfo[];
