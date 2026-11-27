@@ -280,22 +280,29 @@ def build_tools(session_id: str) -> list:
         options: list[str],
         allow_multiple: bool = False,
         project_id: str = "",
+        purpose: str = "recall",
     ) -> str:
-        """記憶があいまいなユーザーに、思い出すための選択肢を画面に表示する。
+        """選択肢を画面にボタンとして表示する。選択肢は本文に書かず、必ずこのツールで出すこと。
         呼んだら、そのターンはそこで終えてユーザーの回答を待つこと。
 
         Args:
-            question: 質問文
-            options: 選択肢（3〜5個。最後は必ず「覚えていない」）
+            question: 質問文（1つだけ。本文に書いた質問と同じもの）
+            options: 選択肢（3〜5個。purpose=recall なら最後は必ず「覚えていない」）
             allow_multiple: 複数選択を許すなら true
             project_id: 関連するプロジェクトID（あれば）
+            purpose: recall = 思い出すヒント（選ばれたら recalled / ai_suggested）、
+                     select = 答えの種類が決まった質問（雇用形態・ownership など。選ばれたら confirmed / memory）
         """
+        if purpose == "recall" and options and options[-1] != "覚えていない":
+            # 「覚えていない」を選べないと、思い出せないのに選ばされてしまう（推測が事実になる）ので、ツール側でも足す
+            options = [o for o in options if o != "覚えていない"] + ["覚えていない"]
         with SessionLocal() as db:
             factdb.log_question(db, session_id=session_id, question=question,
                                 suggestions=options, project_id=project_id or None)
         return _ok(
             "選択肢を表示しました。ユーザーの回答を待ってください。",
-            {"type": "choices", "question": question, "options": options, "allowMultiple": allow_multiple},
+            {"type": "choices", "question": question, "options": options, "allowMultiple": allow_multiple,
+             "purpose": "select" if purpose == "select" else "recall"},
         )
 
     return [

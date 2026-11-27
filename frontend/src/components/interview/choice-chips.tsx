@@ -8,16 +8,19 @@ import { cn } from "@/lib/utils";
 
 const DONT_REMEMBER = "覚えていない";
 
-// エージェントが出した「思い出すための選択肢」をボタンで表示する
+// エージェントが出した選択肢をボタンで表示する（思い出すヒント／答えを選ぶだけの質問）
 export function ChoiceChips({
   prompt,
   disabled,
   onSubmit,
+  showQuestion = false,
 }: {
   prompt: ChoicesPrompt;
   disabled: boolean;
   onSubmit: (answer: string) => void;
+  showQuestion?: boolean;
 }) {
+  const recall = prompt.purpose !== "select";
   const [selected, setSelected] = useState<string[]>([]);
 
   const toggle = (opt: string) => {
@@ -32,8 +35,10 @@ export function ChoiceChips({
     <div className="mt-3 rounded-xl border border-primary/20 bg-primary/[0.04] p-3">
       <p className="mb-2 flex items-center gap-1.5 text-[11px] text-primary">
         <Sparkles className="size-3" />
-        思い出すヒント{prompt.allowMultiple && "（複数選択できます）"}
+        {recall ? "思い出すヒント" : "選んで答える"}
+        {prompt.allowMultiple && "（複数選択できます）"}
       </p>
+      {showQuestion && <p className="mb-2 text-sm">{prompt.question}</p>}
       <div className="flex flex-wrap gap-1.5">
         {prompt.options.map((opt) => {
           const on = selected.includes(opt);
