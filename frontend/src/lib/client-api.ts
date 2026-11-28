@@ -13,7 +13,7 @@
  */
 import type {
   CreateDocumentInput, DocumentEvent, DocumentItem, FactProject, HistoryMessage, InterviewEvent, JobEvent, JobItem,
-  JobStatus, Preferences,
+  JobStatus, LearningInput, LearningItem, Preferences,
 } from "./types";
 
 /**
@@ -148,4 +148,26 @@ export async function fetchDocuments(): Promise<DocumentItem[]> {
   const res = await fetch("/api/documents", { cache: "no-store" });
   if (!res.ok) throw new Error(await errorMessage(res));
   return (await res.json()) as DocumentItem[];
+}
+
+// ── 自己学習（/learning） ─────────────────────────────────
+/** 作る（id が null）・直す。保存した結果を返す */
+export async function saveLearning(id: number | null, input: LearningInput): Promise<LearningItem> {
+  const res = await fetch(id === null ? "/api/learnings" : `/api/learnings/${id}`, {
+    method: id === null ? "POST" : "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  return (await res.json()) as LearningItem;
+}
+
+export async function deleteLearning(id: number): Promise<void> {
+  const res = await fetch(`/api/learnings/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(await errorMessage(res));
+}
+
+/** GitHub のリポジトリを読んで解析する（10〜30秒かかる）。解析後の自己学習を返す */
+export function analyzeLearningLink(learningId: number, linkId: number): Promise<LearningItem> {
+  return postJson<LearningItem>(`/api/learnings/${learningId}/links/${linkId}/analyze`, {});
 }

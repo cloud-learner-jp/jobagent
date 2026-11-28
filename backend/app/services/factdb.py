@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import func, select
@@ -29,6 +30,7 @@ from app.db.models import (
     InterviewLog,
     LabelChange,
     Learning,
+    LearningLink,
     Profile,
     Project,
     ProjectTool,
@@ -601,6 +603,7 @@ def interview_progress(db: Session) -> dict:
 #   tool:P001:3     プロジェクトで使ったツール（project_id と tool_id の組）
 #   ach:4           成果
 #   learn:2         自己学習（実務経験ではない）
+#   repo:5          自己学習に付けたリポジトリの解析結果（learning_links.id。実務経験ではない）
 #   vague:task:12   推定の事実（根拠には使えない。「面談で曖昧と伝える」ギャップにだけ使う）
 USABLE = ("confirmed", "recalled")
 FACT_KIND_USABLE = "usable"
@@ -679,13 +682,47 @@ def matching_facts(db: Session) -> list[dict]:
                 "kind": FACT_KIND_USABLE if usable else FACT_KIND_VAGUE, "project": p.id,
                 "label": f"{p.id} 成果：{a.description}", "text": f"{head} の成果：{a.description}{value}",
             })
-    for lr in db.scalars(select(Learning).order_by(Learning.id)):
+    for lr in list_learnings(db):
+        detail = "・".join(x for x in (lr.period, lr.what_built) if x)
         facts.append({
             "ref": f"learn:{lr.id}", "kind": FACT_KIND_LEARNING, "project": None,
             "label": f"自己学習：{lr.title}",
-            "text": f"自己学習（実務経験ではない）：{lr.title}" + (f"（{lr.what_built}）" if lr.what_built else ""),
+            "text": f"自己学習（実務経験ではない）：{lr.title}" + (f"（{detail}）" if detail else ""),
         })
+        for link in lr.links:
+            if link.analysis:
+                facts.append({
+                    "ref": f"repo:{link.id}", "kind": FACT_KIND_LEARNING, "project": None,
+                    "label": f"自己学習：{lr.title} のリポジトリ {link.analysis.get('full_name') or link.url}",
+                    "text": repo_fact_text(lr, link),
+                })
     return facts
+
+
+def repo_fact_text(lr: Learning, link: LearningLink) -> str:
+    """リポジトリの解析結果を、書類を書く役に渡す説明文にする"""
+    a = link.analysis or {}
+    ev = a.get("ai_evidence") or {}
+    coding = "、".join(x["name"] for x in ev.get("coding_agents") or [])
+    frameworks = "、".join(x["name"] for x in ev.get("agent_frameworks") or [])
+    url = "" if a.get("private") else f"・URL {a.get('html_url') or link.url}"
+    rows = [
+        f"自己学習・個人開発（実務経験ではない）：{lr.title} のリポジトリ {a.get('full_name') or link.url}"
+        f"（{a.get('period') or '期間不明'}・コミット{a.get('commit_count') or 0}件{url}）",
+        a.get("authorship") or "",
+        f"{'作ったもの' if a.get('own_commits') != 0 else 'リポジトリの内容'}：{a.get('summary') or ''}",
+        f"主な機能：{'／'.join(a.get('features') or [])}",
+        f"使った技術：{'、'.join(a.get('technologies') or [])}",
+        f"実装から読み取れること：{'／'.join(a.get('learned') or [])}",
+    ]
+    mine = a.get("own_commits") != 0   # 0 件なら他の人のリポジトリ（本人が AI を使ったわけではない）
+    if coding:
+        rows.append(f"{'AIコーディングエージェントを使って開発' if mine else 'このリポジトリはAIコーディングエージェントで開発されている'}（確認済みの痕跡）：{coding}")
+    if frameworks:
+        rows.append(f"{'AIエージェント・LLM のライブラリを使って開発' if mine else 'このリポジトリが使っているAI・LLM のライブラリ'}（確認済み）：{frameworks}")
+    if a.get("ai_usage"):
+        rows.append(f"AIの使い方：{a['ai_usage']}")
+    return "。".join(r.rstrip("。") for r in rows if r and not r.endswith("：")) + "。"
 
 
 def resolve_fact_refs(
@@ -777,3 +814,93 @@ def desired_conditions(db: Session) -> dict:
         "locations": "希望勤務地", "employment_types": "希望の雇用形態", "notes": "重視すること・避けたいこと",
     }
     return {labels[k]: v for k, v in prefs.items() if v not in (None, "", [])}
+
+
+# ------------------------------------------------------------
+# 自己学習（/learning で登録。実務経験とは分けて、書類の「自己研鑽」の欄に使う）
+# ------------------------------------------------------------
+MAX_LINKS = 10
+
+
+def list_learnings(db: Session) -> list[Learning]:
+    return list(db.scalars(select(Learning).options(selectinload(Learning.links)).order_by(Learning.id)))
+
+
+def save_learning(
+    db: Session, learning_id: Optional[int], *, title: str, what_built: Optional[str] = None,
+    period: Optional[str] = None, urls: Optional[list[str]] = None,
+) -> Learning:
+    """自己学習を作る・直す。URL は入れ直す（外した URL は消え、同じ URL の解析結果は残る。並びは登録順）"""
+    from app.services import github_repo
+
+    title = (title or "").strip()
+    if not title:
+        raise FactDbError("タイトルを入力してください")
+    clean: list[str] = []
+    for u in urls or []:
+        if not (u or "").strip():
+            continue
+        try:
+            u = github_repo.validate_link(u)
+        except github_repo.RepoError as e:
+            raise FactDbError(str(e)) from e
+        if u not in clean:
+            clean.append(u)
+    if len(clean) > MAX_LINKS:
+        raise FactDbError(f"URL は {MAX_LINKS} 件までです")
+
+    if learning_id is None:
+        lr = Learning(title=title[:200])
+        db.add(lr)
+    else:
+        lr = db.get(Learning, learning_id)
+        if lr is None:
+            raise FactDbError(f"自己学習 {learning_id} は存在しません")
+        lr.title = title[:200]
+    lr.what_built = (what_built or "").strip() or None
+    lr.period = (period or "").strip()[:50] or None
+    lr.repo_url = None   # 古い列は使わない（links に移した）
+    keep = {link.url: link for link in lr.links}
+    lr.links = [keep.get(u) or LearningLink(url=u) for u in clean]
+    db.commit()
+    db.refresh(lr)
+    return lr
+
+
+def delete_learning(db: Session, learning_id: int) -> None:
+    lr = db.get(Learning, learning_id)
+    if lr is None:
+        raise FactDbError(f"自己学習 {learning_id} は存在しません")
+    db.delete(lr)
+    db.commit()
+
+
+def save_link_analysis(
+    db: Session, link: LearningLink, *, analysis: Optional[dict] = None,
+    error: Optional[str] = None, model: Optional[str] = None,
+) -> None:
+    """リポジトリの解析結果（または失敗の理由）を保存する。失敗しても前回の結果は残す"""
+    if analysis is not None:
+        link.analysis = analysis
+        link.model = model
+        link.analyzed_at = datetime.now(timezone.utc)
+    link.analysis_error = error
+    db.commit()
+
+
+def learning_to_dict(lr: Learning) -> dict:
+    """画面用（schemas.LearningItem の形）"""
+    from app.services import github_repo
+
+    def at(dt):
+        return None if dt is None else (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat()
+
+    return {
+        "id": lr.id, "title": lr.title, "what_built": lr.what_built, "period": lr.period,
+        "links": [{
+            "id": link.id, "url": link.url,
+            "is_github": github_repo.parse_github_url(link.url) is not None,
+            "analysis": link.analysis, "analysis_error": link.analysis_error,
+            "analyzed_at": at(link.analyzed_at),
+        } for link in lr.links],
+    }
