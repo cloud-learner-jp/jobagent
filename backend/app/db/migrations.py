@@ -66,7 +66,25 @@ def migrate_field_labels(engine: Engine) -> int:
 #   値の無い列（NULL 可）だけを書くこと。ALTER TABLE ADD COLUMN は既存の行を NULL にする
 ADDED_COLUMNS = {
     "documents": ("company_url", "company_profile_id"),
+    "learnings": ("period",),
 }
+
+LEARNING_LINKS_KEY = "migrate_learning_repo_url"
+
+
+def migrate_learning_links(engine: Engine) -> int:
+    """1回だけ：learnings.repo_url（URL 1つ）を learning_links へ移す。移した件数を返す"""
+    from app.db.models import Learning, LearningLink
+
+    with Session(engine) as db:
+        if db.get(AppMeta, LEARNING_LINKS_KEY):
+            return 0
+        todo = [lr for lr in db.scalars(select(Learning)) if lr.repo_url and not lr.links]
+        for lr in todo:
+            db.add(LearningLink(learning_id=lr.id, url=lr.repo_url.strip()))
+        db.add(AppMeta(key=LEARNING_LINKS_KEY, value=f"done {datetime.now().isoformat(timespec='seconds')} ({len(todo)})"))
+        db.commit()
+        return len(todo)
 
 
 def add_missing_columns(engine: Engine) -> list[str]:

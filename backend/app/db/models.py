@@ -234,6 +234,29 @@ class Learning(Base):
     repo_url: Mapped[Optional[str]] = mapped_column(String(500))
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     gap_reason: Mapped[Optional[str]] = mapped_column(Text)
+    period: Mapped[Optional[str]] = mapped_column(String(50))   # 時期（例：2026-09〜現在）。画面で自由に入力
+    # repo_url は古い列（URL が1つだけの頃）。いまは links を使う（起動時に links へ移す）
+
+    links: Mapped[list["LearningLink"]] = relationship(
+        back_populates="learning", cascade="all, delete-orphan", order_by="LearningLink.id"
+    )
+
+
+class LearningLink(Base):
+    """自己学習に付ける URL（複数可）。GitHub のリポジトリなら中身を解析して analysis に入れる"""
+
+    __tablename__ = "learning_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    learning_id: Mapped[int] = mapped_column(ForeignKey("learnings.id", ondelete="CASCADE"))
+    url: Mapped[str] = mapped_column(String(500))
+    # 解析の結果（github_repo.RepoAnalysis の形）。GitHub 以外の URL・未解析は NULL
+    analysis: Mapped[Optional[dict]] = mapped_column(JsonType)
+    analysis_error: Mapped[Optional[str]] = mapped_column(Text)
+    analyzed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    model: Mapped[Optional[str]] = mapped_column(String(100))
+
+    learning: Mapped[Learning] = relationship(back_populates="links")
 
 
 # ------------------------------------------------------------

@@ -45,6 +45,25 @@ def _after(label: str) -> str:
     return label.split("：", 1)[-1]
 
 
+def _self_study(learn: list[dict], kind: str) -> list[DraftSection]:
+    """自己研鑽の見出し（実務とは別枠）。応募用は1つにまとめ、面談用は学習ごとに分けてリポジトリの解析を詳しく書く"""
+    topics = [f for f in learn if f["ref"].startswith("learn:")]
+    if not topics:
+        return []
+    if kind == "resume_apply":
+        return [DraftSection(heading="自己研鑽（個人での学習・開発）", sentences=[
+            _s(f"個人で{_after(f['label'])}に取り組みました。", f["ref"]) for f in topics[:3]])]
+    out = []
+    for t in topics:
+        title = _after(t["label"])
+        sents = [_s(f"個人で{title}に取り組みました。", t["ref"])]
+        for r in (f for f in learn if f["label"].startswith(f"{t['label']} のリポジトリ")):
+            # 説明文（「作ったもの：…。使った技術：…。」）の2つ目以降を、そのまま1文ずつ使う（台本用）
+            sents += [_s(f"{part}。", r["ref"]) for part in r["text"].split("。")[1:] if part]
+        out.append(DraftSection(heading=f"自己研鑽：{title}", sentences=sents))
+    return out
+
+
 def _related(role: str | None, groups: dict[str, list[dict]]) -> bool:
     """希望職種の言葉が、そのプロジェクトの事実に出てくるか（台本用の簡単な判定）"""
     if not role:
@@ -129,6 +148,8 @@ class DemoAgents:
                       f"job:{job.get('id')}", *([all_tasks[0]["ref"]] if all_tasks else [])),
                    _s("これまでの経験を活かし、貴社のサービスの安定運用に貢献したいと考えています。", aspiration=True),
                    *_company_sentence(ctx)]
+            if learn:
+                pr.append(_s(f"個人でも{_after(learn[0]['label'])}に取り組み、学び続けています。", learn[0]["ref"]))
             return Draft(sections=[DraftSection(heading="自己PR", sentences=pr),
                                    DraftSection(heading="志望動機", sentences=mot)])
 
@@ -155,9 +176,12 @@ class DemoAgents:
                 sents.append(_s(OVERCLAIM))
             if sents:
                 sections.append(DraftSection(heading=f"{period} {p['title']}", project=p["id"], sentences=sents))
-        skills = [_s(f"個人で学習：{_after(lr['label'])}。", lr["ref"]) for lr in learn[:3]]
-        if skills:
-            sections.append(DraftSection(heading="活かせる経験・知識・技術", sentences=skills))
+        all_tools = [t for g in groups.values() for t in g.get("tool", [])]
+        if all_tools:
+            sections.append(DraftSection(heading="活かせる経験・知識・技術", sentences=[
+                _s(f"実務で使った技術：{'、'.join(_after(t['label']) for t in all_tools[:5])}。", *[t["ref"] for t in all_tools[:5]]),
+            ]))
+        sections += _self_study(learn, kind)
         if all_tasks:
             sections.append(DraftSection(heading="自己PR", sentences=[
                 _s(f"{_after(all_tasks[0]['label'])}の経験を土台に、確実な運用を強みとしています。", all_tasks[0]["ref"]),
