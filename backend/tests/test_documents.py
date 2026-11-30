@@ -178,6 +178,34 @@ def test_strong_word_detection():
     assert documents.strong_word("自ら提案し、手順書を整備しました") is None
 
 
+def test_trainee_stance_detection():
+    """中途採用なので「研修で学ぶ」書き方は差し戻す（研修の講師などの経験は対象外）"""
+    assert documents.avoid_note("貴社の研修で生成AIを学び、案件に携わりたいと考えています。") == documents.TRAINEE_NOTE
+    assert documents.avoid_note("入社後は研修を通じて知識を身につけたいです。") == documents.TRAINEE_NOTE
+    assert documents.avoid_note("先輩方に教えていただきながら成長したいです。") == documents.TRAINEE_NOTE
+    assert documents.avoid_note("新人研修の講師を担当しました。") is None
+    assert documents.avoid_note("これまでの経験を活かし、基盤の構築に取り組みたいと考えています。") is None
+    assert documents.avoid_note("移行を主導しました。") == documents.SOFTEN_NOTE
+
+
+class _SaysTraining(DemoAgents):
+    """意欲の文に「貴社の研修で学び」を入れる → 要修正で差し戻され、最後まで残れば外れる"""
+
+    async def write(self, message, ctx):
+        d = await super().write(message, ctx)
+        d.sections[-1].sentences.append(runner.DraftSentence(
+            text="貴社の研修で生成AIを学び、案件に貢献したいと考えています。", facts=[], aspiration=True))
+        return d
+
+
+def test_trainee_stance_is_sent_back(run, career):
+    _, events = run("resume_apply", agents=_SaysTraining(), max_rounds=2)
+    checks = [c for e in events if e["type"] == "check" for c in e["checks"]]
+    assert sum(1 for c in checks if c["note"] == documents.TRAINEE_NOTE) == 2
+    doc = next(e for e in events if e["type"] == "document")["document"]
+    assert not any("研修" in s["text"] for sec in doc["sections"] for s in sec["sentences"])
+
+
 class _SaysLead(DemoAgents):
     """根拠はあるが「主導」を使う → 要修正で書き直させ、最後まで残れば外れる"""
 

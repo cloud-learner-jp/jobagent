@@ -351,6 +351,13 @@ claude.ai のチャットで設計・実装してきた内容を、Claude Code �
   - 人事役：強い言葉を求めず、作業名・ツール名・数字で補う方向で指摘
   - 避けたい言葉が増えたら `services/documents.SOFTEN_WORDS` とプロンプト3か所に足す
 
+**5-6 経験を広げない・中途採用の書き方 ✅（PR: fix/document-modest-wording、オーナーの要望 2026-11-30）**
+- 経験の範囲を広げてまとめない：「詳細設計書の作成」＋「Glue の開発・構築」を「AWS での設計・構築の経験」とまとめない。
+  作業の説明にある工程・対象・範囲のまま書く（書く役・事実確認・人事役のプロンプト。機械の確認は無し）
+- 中途採用なので「貴社の研修で学び」「教えていただき」は書かない。「経験を活かして〜に貢献したい」の形にする
+  - 機械でも確認（`documents.TRAINEE_WORDS`。「新人研修の講師を担当」のような経験の文は対象外）。
+    使わない書き方の確認は `documents.avoid_note` にまとめた（強い言葉と研修）
+
 **5-3 出力 ✅ 完了（PR: feature/documents-export）**
 - `GET /api/documents/{id}/export?format=docx|pdf`（`services/export.py`）。画面の仕上がりに「Word」「PDF」ボタン
 - 中身：表題（職務経歴書／自己PR・志望動機）・「◯年◯月◯日現在」・氏名（profile に名前があれば）・応募先（自己PR＋志望動機）。
