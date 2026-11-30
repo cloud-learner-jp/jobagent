@@ -49,7 +49,8 @@ def test_rejected_label_then_retry_is_marked(tools, db, project):
     ok = _call(tools, "save_task", project_id=project.id, description="アラートの一次対応", confidence="recalled")
     ui = ok["ui"]
     assert ui["entityId"] == str(ok["result"]["task_id"])
-    assert ui["relabeled"] == {"field": "confidence", "rejected": "maybe", "saved": "recalled", "savedLabel": "想起"}
+    assert ui["relabeled"] == {"field": "confidence", "rejected": "maybe", "saved": "recalled", "savedLabel": "想起",
+                               "reason": "invalid"}
     note = [c.note for c in _changes(db) if c.entity_type == "task"]
     assert any("maybe" in (n or "") and "recalled" in (n or "") for n in note)
 

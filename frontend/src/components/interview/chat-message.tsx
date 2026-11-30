@@ -129,8 +129,17 @@ function SavedChip({
         <p className={cn("mt-1 flex items-start gap-1 text-[11px]", fixed ? "text-muted-foreground" : "text-warning")}>
           <RefreshCw className="mt-0.5 size-3 shrink-0" />
           <span>
-            AI が{FIELD_LABEL[r.field]}を選び直しました（最初の値「{r.rejected}」は決まっていない値のため保存せず、
-            「{r.savedLabel || r.saved}」で保存）。
+            {r.reason === "ai_suggested" ? (
+              <>
+                選択肢から選んだ回答なので、AI が付けた「確定」ではなく「{r.savedLabel || r.saved}」で保存しました。
+                はっきり覚えていれば「直す」で確定にできます。
+              </>
+            ) : (
+              <>
+                AI が{FIELD_LABEL[r.field]}を選び直しました（最初の値「{r.rejected}」は決まっていない値のため保存せず、
+                「{r.savedLabel || r.saved}」で保存）。
+              </>
+            )}
             {fixed ? "確認済み" : "合っているか確かめてください"}
           </span>
         </p>

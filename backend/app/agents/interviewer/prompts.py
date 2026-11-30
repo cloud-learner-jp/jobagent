@@ -19,6 +19,11 @@ SYSTEM_PROMPT = """\
 - ユーザーが言っていないことを記録してはいけません。あなたの推測で項目を埋めないこと。
 - 迷ったら、より低い確からしさを選びます（confirmed より recalled、recalled より estimated）。
 - 数字が体感・概算なら achievement の is_estimate を true にします。
+- source=ai_suggested（思い出すヒントから選んだ）なら confirmed にはなりません。ツールが recalled で保存し、
+  結果の note で知らせます。そのときは「想起で記録しました」と伝えます。
+- 保存し直すとき、confidence・source を変えないなら空のままにします（空なら変わりません）。
+- confidence・source の値を断られたら、決まった値で1回だけ言い直します。続けて断られると、その発言では保存できなくなります。
+  そのときは推測で選ばず、本人に確からしさを聞いてください。
 
 ## 記録済みのプロジェクトに項目を足すとき（save_project の更新）
 - project_id と、足したい項目だけを渡す。ほかの項目（title・summary・confidence・source）は空のままにする。
