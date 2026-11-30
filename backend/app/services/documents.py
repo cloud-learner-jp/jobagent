@@ -36,10 +36,25 @@ SOFTEN_WORDS = re.compile(r"主導|牽引|指揮|リード(?!タイム)")
 SOFTEN_NOTE = "「主導」などの強い言葉は使わない方針です。「自ら提案し」「中心となって進め」「取りまとめ」などに言い換えてください"
 
 
+# 中途採用の書類なので、「入社後に研修で学ぶ・教えてもらう」という受け身の書き方はしない（オーナーの方針）
+TRAINEE_WORDS = re.compile(r"(貴社|御社|入社後)の?研修|研修(で|を通じ|を通し|を受け)|教えていただ|学ばせていただ|ご指導")
+TRAINEE_NOTE = ("中途採用なので、研修で学ぶ・教えてもらう書き方はしません。「これまでの経験と、自己研鑽で学んでいる〜を活かし」"
+                "「キャッチアップしながら」など、自分から貢献する書き方にしてください")
+
+
 def strong_word(text: str) -> Optional[str]:
     """書類に使わない強い言葉が含まれていれば、その言葉を返す"""
     m = SOFTEN_WORDS.search(text)
     return m.group(0) if m else None
+
+
+def avoid_note(text: str) -> Optional[str]:
+    """書類で使わない方針の書き方が含まれていれば、直し方（note）を返す。無ければ None"""
+    if strong_word(text):
+        return SOFTEN_NOTE
+    if TRAINEE_WORDS.search(text):
+        return TRAINEE_NOTE
+    return None
 
 
 class DocumentError(ValueError):
