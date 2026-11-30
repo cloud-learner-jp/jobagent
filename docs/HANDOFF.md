@@ -370,6 +370,26 @@ claude.ai のチャットで設計・実装してきた内容を、Claude Code �
 - ファイル名は `D003_職務経歴書（面談用）.pdf`（RFC 5987 で日本語のまま渡す）
 - 未対応：書式の細かい調整（表形式の職務経歴、会社ごとの在籍期間の表など）は、本物の書類を見てから
 
+### ラベルの選び直しを本人に見せ、画面から直せるように ✅（PR: feature/label-review、オーナーの要望 2026-11-30）
+**背景**：AI が決まっていない値（confidence="maybe" など）を渡すと、コードは保存せずにエラー文をツールの結果として返し、
+AI が言い直す。この「選び直し」が本人に見えず、記録にも残らなかった（ラベルが黙って上がる恐れ）。
+- 選び直しの検出（`interviewer/tools.py`）：ラベル・情報源（`factdb.LABEL_FIELDS`）を断ったら、ツール名ごとに覚えておき、
+  同じツールで保存できたら保存チップに `relabeled`（最初の値 → 保存した値）を付ける。1回の発言の中だけ（`reset_turn`）
+  - `FactDbError` に、断った項目（field）と値（value）を持たせた
+  - `label_changes` に、きっかけ system・note「AI が最初に指定した〜を断り、〜を選び直した」で残す（`factdb.log_ai_relabel`）
+- 保存チップに事実の ID（`entityId`。ツールは `P001:3`）と情報源（`source`）を足した
+- 画面（`chat-message.tsx` の `SavedChip`）：**すべての保存チップ**に「直す」ボタン。確定・想起・推定から選ぶと、
+  AI を通さずにすぐ DB に反映（`PUT /api/factdb/facts/{kind}/{entityId}/label`、`factdb.relabel_fact`）。
+  上げることも下げることもできる。`label_changes` に手動修正（manual）として残る。右側のパネルも取り直す
+  - 選び直したチップは、本人が確かめるまで黄色の枠と説明を出す
+- 保存した会話を戻すとき（`GET /api/interview/sessions/{id}/messages`）：チップは今のラベルで出し、
+  手で直したことがあるものは「確認済み」（`reviewed`）
+- デモの台本：ツールの1件目で、AI が「probably」を渡して断られ、選び直す場面を再現
+- ついでに直した不具合：`save_tool_usage` で category を省くと、空文字が DB の CHECK 制約に通らずエラーになっていた
+- テスト：`tests/test_label_review.py`（8件）
+- 残り（前の検討から）：選択肢から選んだ回答（source=ai_suggested）のラベルの上限を `recalled` にする、
+  作業・ツール・成果の保存し直しでラベルを勝手に上げない（初期値 `confirmed` をやめる）、言い直しの回数の上限
+
 ### タスク5以降（概要）
 - テスト：`services/factdb.py` の pytest、エージェントのツール単体テスト
 - フェーズ3：上の「タスク5」

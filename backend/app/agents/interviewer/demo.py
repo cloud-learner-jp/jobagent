@@ -135,7 +135,12 @@ async def stream_demo(session_id: str, user_message: str) -> AsyncIterator[dict]
     if st.step == 3:
         names = picked or ([answer] if answer and DONT_REMEMBER not in answer else [])
         conf, src = _conf_for(answer, bool(picked))
-        for n in names:
+        for i, n in enumerate(names):
+            if i == 0:
+                # 本物の AI がときどきする間違いの再現：決まっていない値を渡して断られ、選び直す。
+                # 画面の保存チップに「AI がラベルを選び直しました」と出る（本人が確かめて、直せる）
+                _call(tools, "save_tool_usage", project_id=st.project_id, tool_name=n,
+                      category="監視", depth="操作", confidence="probably", source=src)
             async for ev in _use(tools, "save_tool_usage", project_id=st.project_id, tool_name=n,
                                  category="監視", depth="操作", confidence=conf, source=src):
                 yield ev

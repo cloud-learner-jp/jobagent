@@ -5,6 +5,7 @@
   GET  /api/interview/sessions/{id}/messages … 保存した会話（再起動・再読み込みの後に、画面を続きから出す）
   GET  /api/interview/status … 今の動作モード（demo / anthropic / bedrock）
   GET  /api/factdb/projects  … 記録済みの経歴（画面右側のパネル用）
+  PUT  /api/factdb/facts/{kind}/{entity_id}/label … 本人が画面からラベルを直す（AI を通さない）
 """
 import json
 
@@ -14,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.agents.interviewer.runner import START_TOKEN, load_history, provider, stream_interview
 from app.db.session import SessionLocal
+from app.schemas import FactLabelUpdate, FactLabelUpdated
 from app.services import factdb
 
 router = APIRouter(prefix="/api")
@@ -64,6 +66,15 @@ def session_messages(session_id: str) -> dict:
     history = load_history(session_id)
     if not history:
         raise HTTPException(status_code=404, detail="会話が見つかりません")
+    # 保存チップは、保存したときのラベルではなく今のラベルで出す（あとで画面から直したものを反映する）
+    with SessionLocal() as db:
+        for m in history:
+            for s in m.get("saved") or []:
+                if s.get("entityId"):
+                    now = factdb.fact_confidence(db, s["kind"], s["entityId"])
+                    if now:
+                        s["confidence"], s["confidenceLabel"] = now, factdb.CONF_LABEL[now]
+                    s["reviewed"] = factdb.manually_relabeled(db, s["kind"], s["entityId"])
     return {"messages": history}
 
 
@@ -76,3 +87,16 @@ def status() -> dict:
 def projects() -> list[dict]:
     with SessionLocal() as db:
         return [factdb.project_to_dict(p) for p in factdb.list_projects(db)]
+
+
+@router.put("/factdb/facts/{kind}/{entity_id}/label", response_model=FactLabelUpdated, response_model_by_alias=True)
+def relabel(kind: str, entity_id: str, req: FactLabelUpdate) -> FactLabelUpdated:
+    """本人が画面からラベルを直す。label_changes に手動修正として残る"""
+    with SessionLocal() as db:
+        try:
+            conf = factdb.relabel_fact(db, kind=kind, entity_id=entity_id, confidence=req.confidence,
+                                       session_id=req.session_id)
+        except factdb.FactDbError as e:
+            raise HTTPException(status_code=404 if "見つかりません" in str(e) else 422, detail=str(e)) from e
+    return FactLabelUpdated(kind=kind, entity_id=entity_id, confidence=conf,
+                            confidence_label=factdb.CONF_LABEL[conf])

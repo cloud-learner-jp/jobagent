@@ -214,6 +214,9 @@ async def _stream_once(agent, prompt: str) -> AsyncIterator[dict]:
 
 async def stream_interview(session_id: str, user_message: str) -> AsyncIterator[dict]:
     """LLM かデモモードかを切り替えて、画面向けイベントを流す"""
+    from app.agents.interviewer.tools import reset_turn
+
+    reset_turn(session_id)  # 「選び直し」の判定は、1回の発言の中だけで行う
     try:
         if provider() == "demo":
             from app.agents.interviewer.demo import stream_demo

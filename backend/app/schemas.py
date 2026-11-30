@@ -257,3 +257,18 @@ class LearningItem(CamelModel):
     what_built: Optional[str] = None    # 内容（何を学び、何を作ったか）
     period: Optional[str] = None        # 時期（自由入力。例：2026-09〜現在）
     links: list[LearningLinkItem] = []
+
+
+# ------------------------------------------------------------
+# 本人が画面からラベルを直す（PUT /api/factdb/facts/{kind}/{entity_id}/label）
+# ------------------------------------------------------------
+class FactLabelUpdate(CamelModel):
+    confidence: Literal["confirmed", "recalled", "estimated"]
+    session_id: Optional[str] = None   # インタビュー中に直したなら、その会話の ID（記録に残す）
+
+
+class FactLabelUpdated(CamelModel):
+    kind: str
+    entity_id: str
+    confidence: str
+    confidence_label: str
