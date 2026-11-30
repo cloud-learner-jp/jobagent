@@ -276,6 +276,9 @@ export function InterviewWorkspace({
                 isLast={i === messages.length - 1}
                 busy={busy}
                 onAnswer={send}
+                sessionId={sessionId}
+                // ラベルを直したら、右側のパネルも取り直す
+                onRelabeled={() => void refreshProjects([])}
               />
             ))}
           </div>
