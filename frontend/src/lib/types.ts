@@ -177,6 +177,13 @@ export type InterviewEvent =
       projectId: string | null;
       // 作業の自主性（自主提案 / 指示 / 不明）。作業以外の保存では null
       initiative?: string | null;
+      // どの事実か（画面からラベルを直すときに使う。ツールは「P001:3」）。古い会話の記録には無い
+      entityId?: string | null;
+      source?: string | null;
+      // AI が決まっていない値で断られ、選び直して保存したときだけ入る
+      relabeled?: Relabeled | null;
+      // 本人が画面からラベルを直したことがある（保存した会話を戻したときだけ入る）
+      reviewed?: boolean;
     }
   // purpose：recall＝思い出すヒント（選ぶと「想起」）／select＝答えの種類が決まった質問（選ぶと「確定」）
   | { type: "choices"; question: string; options: string[]; allowMultiple: boolean; purpose?: "recall" | "select" }
@@ -184,6 +191,22 @@ export type InterviewEvent =
   | { type: "continuing"; attempt: number; maxAttempts: number }
   | { type: "error"; message: string }
   | { type: "done" };
+
+// AI がラベル・情報源を選び直したこと（backend の tools._done と対応）
+export type Relabeled = {
+  field: "confidence" | "source" | "period_confidence";
+  rejected: string; // AI が最初に渡した、決まっていない値
+  saved: string | null; // 選び直して保存した値
+  savedLabel: string;
+};
+
+// 本人が画面からラベルを直した結果（PUT /api/factdb/facts/{kind}/{entityId}/label。schemas.FactLabelUpdated）
+export type FactLabelUpdated = {
+  kind: string;
+  entityId: string;
+  confidence: Confidence;
+  confidenceLabel: string;
+};
 
 // 画面に並べるチャットのメッセージ
 export type SavedFact = Extract<InterviewEvent, { type: "saved" }>;

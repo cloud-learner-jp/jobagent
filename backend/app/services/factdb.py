@@ -158,14 +158,24 @@ def effective_confidence(labels: dict, field: str, overall: str) -> str:
 
 
 class FactDbError(ValueError):
-    """入力値の誤り。エージェントにはこのメッセージを返して言い直させる。"""
+    """入力値の誤り。エージェントにはこのメッセージを返して言い直させる。
+
+    決まった値の確認（_check）で断ったときは、どの項目（field）のどの値（value）を断ったかも持つ
+    （AI がラベルを選び直したことを、画面で本人に見せるため）
+    """
+
+    def __init__(self, message: str, *, field: Optional[str] = None, value: Optional[str] = None):
+        super().__init__(message)
+        self.field = field
+        self.value = value
 
 
 def _check(value: Optional[str], allowed: tuple[str, ...], field: str) -> Optional[str]:
     if value is None or value == "":
         return None
     if value not in allowed:
-        raise FactDbError(f"{field} は {list(allowed)} のいずれかで指定してください（受け取った値: {value}）")
+        raise FactDbError(f"{field} は {list(allowed)} のいずれかで指定してください（受け取った値: {value}）",
+                          field=field, value=value)
     return value
 
 
@@ -348,7 +358,7 @@ def add_tool_usage(
     _check(category, TOOL_CATEGORY, "category")
     tool = db.scalar(select(Tool).where(Tool.name == tool_name))
     if tool is None:
-        tool = Tool(name=tool_name, category=category)
+        tool = Tool(name=tool_name, category=category or None)  # 空文字は「未設定」（DB の CHECK 制約に通らないため）
         db.add(tool)
         db.flush()
     pt = db.get(ProjectTool, (project_id, tool.id))
@@ -904,3 +914,83 @@ def learning_to_dict(lr: Learning) -> dict:
             "analyzed_at": at(link.analyzed_at),
         } for link in lr.links],
     }
+
+
+# ------------------------------------------------------------
+# 画面から本人がラベルを直す・AI の選び直しを記録する
+# ------------------------------------------------------------
+# 画面の保存チップの種類（kind）→ label_changes の entity_type
+SAVED_KIND_ENTITY = {"project": "project", "task": "task", "tool": "project_tool",
+                     "achievement": "achievement", "episode": "episode"}
+# 決まった値で断ったときに「ラベルの選び直し」として扱う項目
+LABEL_FIELDS = ("confidence", "source", "period_confidence")
+
+
+def _fact_row(db: Session, kind: str, entity_id: str):
+    """保存チップの種類と ID から、その事実の行を取る。無ければ None。
+
+    ツールの ID は「プロジェクトID:ツールID」（例：P001:3）
+    """
+    if kind == "project":
+        return db.get(Project, entity_id)
+    if kind == "tool":
+        project_id, _, tool_id = entity_id.partition(":")
+        return db.get(ProjectTool, (project_id, int(tool_id))) if tool_id.isdigit() else None
+    model = {"task": Task, "achievement": Achievement, "episode": Episode}.get(kind)
+    if model is None or not entity_id.isdigit():
+        return None
+    return db.get(model, int(entity_id))
+
+
+def fact_confidence(db: Session, kind: str, entity_id: str) -> Optional[str]:
+    """その事実の今のラベル（削除済み・不明なら None）。保存した会話を画面に戻すときに、最新のラベルで出す"""
+    row = _fact_row(db, kind, str(entity_id))
+    return row.confidence if row is not None else None
+
+
+def manually_relabeled(db: Session, kind: str, entity_id: str) -> bool:
+    """本人が画面からラベルを直したことがあるか（保存した会話を戻すとき、選び直しの警告を「確認済み」で出す）"""
+    entity = SAVED_KIND_ENTITY.get(kind)
+    return entity is not None and db.scalar(
+        select(LabelChange.id).where(LabelChange.entity_type == entity, LabelChange.entity_id == str(entity_id),
+                                     LabelChange.trigger == "manual").limit(1)
+    ) is not None
+
+
+def relabel_fact(db: Session, *, kind: str, entity_id: str, confidence: str,
+                 session_id: Optional[str] = None) -> str:
+    """本人が画面からラベルを直す（AI を通さない）。上げることも下げることもできる。
+
+    label_changes に「手動修正（manual）」として残す。項目ごとのラベル（field_labels）はそのまま
+    """
+    if kind not in SAVED_KIND_ENTITY:
+        raise FactDbError(f"事実の種類が不正です：{kind}")
+    _check(confidence, CONFIDENCE, "confidence")
+    if not confidence:
+        raise FactDbError("ラベルを指定してください")
+    row = _fact_row(db, kind, str(entity_id))
+    if row is None:
+        raise FactDbError("その事実は見つかりません（削除された可能性があります）")
+    log_label_change(
+        db, entity_type=SAVED_KIND_ENTITY[kind], entity_id=str(entity_id),
+        old_confidence=row.confidence, new_confidence=confidence,
+        trigger="manual", session_id=session_id, note="画面から本人が修正",
+    )
+    row.confidence = confidence
+    db.commit()
+    return confidence
+
+
+def log_ai_relabel(db: Session, *, kind: str, entity_id: str, field: str, rejected: str,
+                   saved: Optional[str], session_id: Optional[str] = None) -> None:
+    """AI が決まっていない値を指定して断られ、別の値を選び直して保存したことを残す。commit は呼び出し側。
+
+    断った値はラベルではないので old_confidence には入れず、note に書く
+    """
+    log_label_change(
+        db, entity_type=SAVED_KIND_ENTITY[kind], entity_id=str(entity_id),
+        old_confidence=None, new_confidence=saved if field != "source" else None,
+        old_source=None, new_source=saved if field == "source" else None,
+        trigger="system", session_id=session_id,
+        note=f"AI が最初に指定した {field}「{rejected}」は決まっていない値のため断り、AI が「{saved}」を選び直した",
+    )

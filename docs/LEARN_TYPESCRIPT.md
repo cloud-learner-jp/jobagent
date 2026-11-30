@@ -226,6 +226,8 @@ export default async function DashboardPage() {
 | `Record<Theme, VoiceProfile>` | 「Theme の全部の値をキーに持つオブジェクト」。テーマを増やしたのに声の設定を書き忘れると型エラーになる | `voice-profiles.ts` |
 | `prev.map((u, j) => (j === i ? v : u))` | 配列の i 番目だけを差し替えた**新しい配列**を作る。`urls[i] = v` と直接書き換えると React が変化に気づかず、画面が更新されない | `learning-form.tsx` の `setUrl` |
 | `for (const x of xs) { await f(x) }` | 1件ずつ順番に待つ。`xs.forEach(async ...)` は全部が同時に始まり、終わりを待てない | `learning-workspace.tsx` の `onSaved` |
+| `useState(props の値)` | 初期値は最初の1回だけ使われる。あとで props が変わっても自動では追従しないので、部品の中で直した値を持つのに向く | `chat-message.tsx` の `SavedChip` |
+| `NonNullable<T["x"]>["field"]` | `null` を外した型の、さらに中の項目の型を取り出す。`relabeled` の `field` の値ごとの表示名を、漏れなく書かせる | `chat-message.tsx` の `FIELD_LABEL` |
 
 ## 練習問題（手を動かして覚える）
 

@@ -5,6 +5,10 @@
   - "result"：LLM が読む結果
   - "ui"    ：画面に送るイベント（保存した事実・選択肢など）
 ストリーミング処理（runner.py）が "ui" を取り出して SSE で画面に流す。
+
+ラベルの選び直し：AI が決まっていない値（confidence="maybe" など）を渡すと、保存せずにエラー文を返して言い直させる。
+そのあと同じツールで保存できたら、保存チップに「選び直し」の印（relabeled）を付け、label_changes にも残す。
+本人は画面でそれを見て、違っていればラベルを直せる（PUT /api/factdb/facts/{kind}/{id}/label）。
 """
 from __future__ import annotations
 
@@ -28,7 +32,7 @@ def _err(e: Exception) -> str:
 
 def _saved(
     kind: str, label: str, confidence: Optional[str], project_id: Optional[str],
-    initiative: Optional[str] = None,
+    initiative: Optional[str] = None, *, entity_id: Optional[str] = None, source: Optional[str] = None,
 ) -> dict:
     return {
         "type": "saved",
@@ -39,11 +43,45 @@ def _saved(
         "projectId": project_id,
         # 作業の自主性（自主提案 / 指示 / 不明）。画面のアバターの反応（劇画テーマのフキダシ）に使う
         "initiative": initiative,
+        # どの事実か（画面からラベルを直すときに使う。ツールは「プロジェクトID:ツールID」）
+        "entityId": entity_id,
+        "source": source,
+        # AI が決まっていない値で断られ、選び直したときだけ入る（_done が付ける）
+        "relabeled": None,
     }
+
+
+# 会話ごと・ツールごとの「直前に断った値」。{会話ID: {ツール名: {"field": ..., "rejected": ...}}}
+# 1回の発言の中だけ有効（runner が発言のはじめに reset_turn で消す）
+_rejected: dict[str, dict[str, dict]] = {}
+
+
+def reset_turn(session_id: str) -> None:
+    _rejected.pop(session_id, None)
 
 
 def build_tools(session_id: str) -> list:
     """セッションごとにツールを作る（インタビュー履歴にセッションIDを残すため）"""
+
+    def _fail(name: str, e: FactDbError) -> str:
+        """保存できなかった。ラベル・情報源の値を断ったなら覚えておく（次に保存できたら選び直しと分かる）"""
+        if e.field in factdb.LABEL_FIELDS and e.value:
+            _rejected.setdefault(session_id, {})[name] = {"field": e.field, "rejected": e.value}
+        return _err(e)
+
+    def _done(db, name: str, ui: dict, values: dict) -> dict:
+        """保存できた。同じツールが直前に断られていたら、選び直しの印を付けて記録する。
+
+        values：保存した値（{"confidence": ..., "source": ..., "period_confidence": ...}）
+        """
+        r = _rejected.get(session_id, {}).pop(name, None)
+        if r and ui.get("entityId"):
+            saved = values.get(r["field"])
+            ui["relabeled"] = {**r, "saved": saved, "savedLabel": CONF_LABEL.get(saved or "", saved or "")}
+            factdb.log_ai_relabel(db, kind=ui["kind"], entity_id=ui["entityId"], field=r["field"],
+                                  rejected=r["rejected"], saved=saved, session_id=session_id)
+            db.commit()
+        return ui
 
     @tool
     def list_projects() -> str:
@@ -112,9 +150,12 @@ def build_tools(session_id: str) -> list:
                         f"プロジェクト全体の確からしさは {p.confidence} のまま据え置き、"
                         f"今回の項目に個別のラベルを付けました。項目ごとのラベル: {detail}"
                     )
-                return _ok(result, _saved("project", f"{p.id} {p.title}", p.confidence, p.id))
+                ui = _saved("project", f"{p.id} {p.title}", p.confidence, p.id, entity_id=p.id, source=p.source)
+                return _ok(result, _done(db, "save_project", ui, {
+                    "confidence": p.confidence, "source": p.source,
+                    "period_confidence": factdb.project_to_dict(p)["periodConfidence"]}))
         except FactDbError as e:
-            return _err(e)
+            return _fail("save_project", e)
 
     @tool
     def save_task(
@@ -146,10 +187,12 @@ def build_tools(session_id: str) -> list:
                     ownership=ownership, initiative=initiative, frequency=frequency,
                     confidence=confidence, source=source,
                 )
+                ui = _saved("task", t.description, t.confidence, project_id, t.initiative,
+                            entity_id=str(t.id), source=t.source)
                 return _ok({"task_id": t.id},
-                           _saved("task", t.description, t.confidence, project_id, t.initiative))
+                           _done(db, "save_task", ui, {"confidence": t.confidence, "source": t.source}))
         except FactDbError as e:
-            return _err(e)
+            return _fail("save_task", e)
 
     @tool
     def update_task(
@@ -177,11 +220,12 @@ def build_tools(session_id: str) -> list:
                     phase=phase, frequency=frequency, confidence=confidence, session_id=session_id,
                 )
                 detail = " / ".join(x for x in [t.ownership, t.initiative] if x)
+                ui = _saved("task", f"{t.description}（{detail}）", t.confidence, t.project_id, t.initiative,
+                            entity_id=str(t.id), source=t.source)
                 return _ok({"task_id": t.id},
-                           _saved("task", f"{t.description}（{detail}）", t.confidence, t.project_id,
-                                  t.initiative))
+                           _done(db, "update_task", ui, {"confidence": t.confidence, "source": t.source}))
         except FactDbError as e:
-            return _err(e)
+            return _fail("update_task", e)
 
     @tool
     def save_tool_usage(
@@ -211,9 +255,12 @@ def build_tools(session_id: str) -> list:
                     usage_detail=usage_detail, depth=depth, confidence=confidence, source=source,
                     session_id=session_id,
                 )
-                return _ok({"tool": tool_name}, _saved("tool", tool_name, pt.confidence, project_id))
+                ui = _saved("tool", tool_name, pt.confidence, project_id,
+                            entity_id=f"{project_id}:{pt.tool_id}", source=pt.source)
+                return _ok({"tool": tool_name},
+                           _done(db, "save_tool_usage", ui, {"confidence": pt.confidence, "source": pt.source}))
         except FactDbError as e:
-            return _err(e)
+            return _fail("save_tool_usage", e)
 
     @tool
     def save_achievement(
@@ -242,9 +289,11 @@ def build_tools(session_id: str) -> list:
                     confidence=confidence, source=source,
                 )
                 label = a.description + (f"（{a.metric_value}）" if a.metric_value else "")
-                return _ok({"achievement_id": a.id}, _saved("achievement", label, a.confidence, project_id))
+                ui = _saved("achievement", label, a.confidence, project_id, entity_id=str(a.id), source=a.source)
+                return _ok({"achievement_id": a.id},
+                           _done(db, "save_achievement", ui, {"confidence": a.confidence, "source": a.source}))
         except FactDbError as e:
-            return _err(e)
+            return _fail("save_achievement", e)
 
     @tool
     def save_episode(
@@ -275,9 +324,10 @@ def build_tools(session_id: str) -> list:
                     db, project_id=project_id, title=title, situation=situation, task=task,
                     action=action, result=result, learned=learned, confidence=confidence,
                 )
-                return _ok({"episode_id": e.id}, _saved("episode", e.title, e.confidence, project_id))
-        except FactDbError as e:
-            return _err(e)
+                ui = _saved("episode", e.title, e.confidence, project_id, entity_id=str(e.id))
+                return _ok({"episode_id": e.id}, _done(db, "save_episode", ui, {"confidence": e.confidence}))
+        except FactDbError as err:
+            return _fail("save_episode", err)
 
     @tool
     def offer_choices(

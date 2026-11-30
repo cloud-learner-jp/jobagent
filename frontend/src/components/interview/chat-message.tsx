@@ -1,7 +1,9 @@
 "use client";
 
-import { Database, Loader2, AlertTriangle, FolderPlus, Wrench, ListChecks, Trophy, BookOpen } from "lucide-react";
-import type { ChatMessage, SavedFact } from "@/lib/types";
+import { useState } from "react";
+import { Database, Loader2, AlertTriangle, FolderPlus, Wrench, ListChecks, Trophy, BookOpen, PencilLine, RefreshCw } from "lucide-react";
+import type { ChatMessage, Confidence, SavedFact } from "@/lib/types";
+import { relabelFact } from "@/lib/client-api";
 import { ConfidenceBadge } from "@/components/confidence-badge";
 import { ChoiceChips } from "./choice-chips";
 import { cn } from "@/lib/utils";
@@ -34,15 +36,128 @@ const KIND_LABEL: Record<SavedFact["kind"], string> = {
   episode: "エピソード",
 };
 
-function SavedChip({ fact }: { fact: SavedFact }) {
+const CONF_OPTIONS: Confidence[] = ["confirmed", "recalled", "estimated"];
+const CONF_HINT: Record<Confidence, string> = {
+  confirmed: "はっきり覚えている・資料で確かめた",
+  recalled: "選択肢やヒントを見て思い出した",
+  estimated: "たぶん（書類には使いません）",
+};
+// 【TypeScript基本】NonNullable<T>：T から null / undefined を外した型。
+// relabeled は null のこともあるので、外してから中の field（"confidence" | "source" | ...）の型を取り出す
+const FIELD_LABEL: Record<NonNullable<SavedFact["relabeled"]>["field"], string> = {
+  confidence: "確からしさ",
+  source: "情報源",
+  period_confidence: "期間の確からしさ",
+};
+
+/**
+ * 保存した事実のチップ。ラベルが合っていなければ、本人がその場で直せる（AI を通さない）
+ * - AI が決まっていない値で断られ、選び直したときは、その旨を目立つように出す
+ */
+function SavedChip({
+  fact,
+  sessionId,
+  onRelabeled,
+}: {
+  fact: SavedFact;
+  sessionId?: string | null;
+  onRelabeled?: () => void;
+}) {
   const Icon = KIND_ICON[fact.kind];
+  // 【TypeScript基本】useState の初期値に props を使う：最初の1回だけ使われる。
+  // 直したあとはこの部品の中の値（confidence）を表示し、親の一覧（messages）は書き換えない
+  const [confidence, setConfidence] = useState<Confidence | null>(fact.confidence);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fixed, setFixed] = useState(Boolean(fact.reviewed)); // 本人が直した（または確かめた）
+  const canEdit = Boolean(fact.entityId);
+  const r = fact.relabeled;
+
+  async function choose(c: Confidence) {
+    if (!fact.entityId) return;
+    if (c === confidence) {
+      // 同じラベルを選んだ＝「これで合っている」と確かめた
+      setEditing(false);
+      setFixed(true);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await relabelFact(fact.kind, fact.entityId, c, sessionId);
+      setConfidence(res.confidence);
+      setEditing(false);
+      setFixed(true);
+      onRelabeled?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ラベルを直せませんでした");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <div className="animate-rise flex items-center gap-2 rounded-lg border border-border bg-white/[0.02] px-2.5 py-1.5 text-xs">
-      <Database className="size-3 text-muted-foreground" />
-      <Icon className="size-3.5 text-muted-foreground" />
-      <span className="text-muted-foreground">{KIND_LABEL[fact.kind]}</span>
-      <span className="min-w-0 flex-1 truncate">{fact.label}</span>
-      <ConfidenceBadge value={fact.confidence} />
+    <div
+      className={cn(
+        "animate-rise rounded-lg border bg-white/[0.02] px-2.5 py-1.5 text-xs",
+        r && !fixed ? "border-warning/40" : "border-border",
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <Database className="size-3 text-muted-foreground" />
+        <Icon className="size-3.5 text-muted-foreground" />
+        <span className="text-muted-foreground">{KIND_LABEL[fact.kind]}</span>
+        <span className="min-w-0 flex-1 truncate">{fact.label}</span>
+        <ConfidenceBadge value={confidence} />
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => setEditing((v) => !v)}
+            className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-muted-foreground hover:bg-white/5 hover:text-foreground"
+            aria-expanded={editing}
+            title="ラベルが合っていなければ直せます"
+          >
+            <PencilLine className="size-3" />
+            直す
+          </button>
+        )}
+      </div>
+
+      {/* AI がラベルを選び直したこと（本人が確かめるまで目立たせる） */}
+      {r && (
+        <p className={cn("mt-1 flex items-start gap-1 text-[11px]", fixed ? "text-muted-foreground" : "text-warning")}>
+          <RefreshCw className="mt-0.5 size-3 shrink-0" />
+          <span>
+            AI が{FIELD_LABEL[r.field]}を選び直しました（最初の値「{r.rejected}」は決まっていない値のため保存せず、
+            「{r.savedLabel || r.saved}」で保存）。
+            {fixed ? "確認済み" : "合っているか確かめてください"}
+          </span>
+        </p>
+      )}
+
+      {editing && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {CONF_OPTIONS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              disabled={saving}
+              onClick={() => void choose(c)}
+              title={CONF_HINT[c]}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md border px-1.5 py-1 disabled:opacity-50",
+                c === confidence ? "border-primary/50 bg-primary/10" : "border-border hover:bg-white/5",
+              )}
+            >
+              <ConfidenceBadge value={c} />
+              <span className="text-[10px] text-muted-foreground">{CONF_HINT[c]}</span>
+            </button>
+          ))}
+          {saving && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
+        </div>
+      )}
+      {error && <p className="mt-1 text-[11px] text-danger">{error}</p>}
     </div>
   );
 }
@@ -52,11 +167,15 @@ export function ChatBubble({
   isLast,
   busy,
   onAnswer,
+  sessionId,
+  onRelabeled,
 }: {
   message: ChatMessage;
   isLast: boolean;
   busy: boolean;
   onAnswer: (text: string) => void;
+  sessionId?: string | null;
+  onRelabeled?: () => void;
 }) {
   // ユーザーの発言
   if (message.role === "user") {
@@ -88,7 +207,7 @@ export function ChatBubble({
         {message.saved.length > 0 && (
           <div className="space-y-1.5">
             {message.saved.map((f, i) => (
-              <SavedChip key={i} fact={f} />
+              <SavedChip key={i} fact={f} sessionId={sessionId} onRelabeled={onRelabeled} />
             ))}
           </div>
         )}

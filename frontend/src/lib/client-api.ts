@@ -12,8 +12,8 @@
  *   data: {"type":"text","delta":"ちは"}\n\n
  */
 import type {
-  CreateDocumentInput, DocumentEvent, DocumentItem, FactProject, HistoryMessage, InterviewEvent, JobEvent, JobItem,
-  JobStatus, LearningInput, LearningItem, Preferences,
+  Confidence, CreateDocumentInput, DocumentEvent, DocumentItem, FactLabelUpdated, FactProject, HistoryMessage,
+  InterviewEvent, JobEvent, JobItem, JobStatus, LearningInput, LearningItem, Preferences, SavedFact,
 } from "./types";
 
 /**
@@ -170,4 +170,22 @@ export async function deleteLearning(id: number): Promise<void> {
 /** GitHub のリポジトリを読んで解析する（10〜30秒かかる）。解析後の自己学習を返す */
 export function analyzeLearningLink(learningId: number, linkId: number): Promise<LearningItem> {
   return postJson<LearningItem>(`/api/learnings/${learningId}/links/${linkId}/analyze`, {});
+}
+
+// ── 確からしさラベルを本人が直す（インタビューの保存チップから） ──────────
+/** AI を通さずに、その事実のラベルを変える。記録には「手動修正」として残る */
+export async function relabelFact(
+  kind: SavedFact["kind"],
+  entityId: string,
+  confidence: Confidence,
+  sessionId?: string | null,
+): Promise<FactLabelUpdated> {
+  // ツールの ID は「P001:3」の形。URL に入れるので encodeURIComponent で安全な形にする
+  const res = await fetch(`/api/factdb/facts/${kind}/${encodeURIComponent(entityId)}/label`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confidence, sessionId: sessionId ?? null }),
+  });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  return (await res.json()) as FactLabelUpdated;
 }
