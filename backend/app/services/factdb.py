@@ -119,6 +119,8 @@ def set_field_label(
     - 変わったら label_changes に記録する
     """
     _check(confidence, CONFIDENCE, "confidence")
+    if not force:
+        confidence = cap_confidence(confidence, source)
     entity_id = str(entity_id)
     row = db.scalar(select(FieldLabel).where(
         FieldLabel.entity_type == entity_type, FieldLabel.entity_id == entity_id, FieldLabel.field == field))
@@ -179,6 +181,28 @@ def _check(value: Optional[str], allowed: tuple[str, ...], field: str) -> Option
     return value
 
 
+def cap_confidence(confidence: Optional[str], source: Optional[str]) -> Optional[str]:
+    """選択肢から選んだ回答（source=ai_suggested）は「確定」にしない（「想起」まで）。
+
+    AI の選択肢を見て選んだだけでは、本人がはっきり覚えているとは言えないため。
+    エラーにして言い直させると、AI が source を memory に変えて確定のまま通す恐れがあるので、黙って下げる。
+    本人が本当に覚えていれば、画面の「直す」で確定にできる（relabel_fact。こちらは下げない）
+    """
+    if source == "ai_suggested" and confidence == "confirmed":
+        return "recalled"
+    return confidence
+
+
+def log_ai_cap(db: Session, *, kind: str, entity_id: str, session_id: Optional[str] = None) -> None:
+    """選択肢から選んだ回答なので、AI が指定した確定を想起に下げて保存したことを残す。commit は呼び出し側"""
+    log_label_change(
+        db, entity_type=SAVED_KIND_ENTITY[kind], entity_id=str(entity_id),
+        old_confidence="confirmed", new_confidence="recalled",
+        trigger="system", session_id=session_id,
+        note="AI が confirmed を指定したが、選択肢から選んだ回答（ai_suggested）なので recalled で保存した",
+    )
+
+
 def _require_project(db: Session, project_id: str) -> Project:
     p = db.get(Project, project_id)
     if p is None:
@@ -232,6 +256,12 @@ def upsert_project(
     _check(period_confidence, CONFIDENCE[:3], "period_confidence")
     _check(confidence, CONFIDENCE, "confidence")
     _check(source, SOURCE, "source")
+    if not force:
+        # 選択肢から選んだ回答は確定にしない（更新で source を渡さなければ、最初に登録したときの source で判断）
+        existing = db.get(Project, project_id) if project_id else None
+        cap_src = source or (existing.source if existing else None)
+        confidence = cap_confidence(confidence, cap_src)
+        period_confidence = cap_confidence(period_confidence, cap_src)
 
     # 今回渡された項目（あいまいなら、項目ごとのラベルを付ける対象）
     given = {
@@ -260,7 +290,8 @@ def upsert_project(
     else:
         if not title:
             raise FactDbError("新しいプロジェクトには title が必要です")
-        p = Project(id=_next_project_id(db), title=title, confidence=confidence or "confirmed")
+        p = Project(id=_next_project_id(db), title=title,
+                    confidence=confidence or cap_confidence("confirmed", source) or "confirmed")
         db.add(p)
 
     if given["period"] and period_confidence:
@@ -298,9 +329,10 @@ def add_task(
     ownership: Optional[str] = None,
     initiative: Optional[str] = None,
     frequency: Optional[str] = None,
-    confidence: str = "confirmed",
-    source: str = "memory",
+    confidence: Optional[str] = None,
+    source: Optional[str] = None,
 ) -> Task:
+    """作業を1件記録する。confidence・source が空なら確定・本人の記憶（本人が話したこと）"""
     _require_project(db, project_id)
     t = Task(
         project_id=project_id,
@@ -309,9 +341,9 @@ def add_task(
         ownership=_check(ownership, OWNERSHIP, "ownership"),
         initiative=_check(initiative, INITIATIVE, "initiative"),
         frequency=frequency or None,
-        confidence=_check(confidence, CONFIDENCE, "confidence") or "confirmed",
         source=_check(source, SOURCE, "source") or "memory",
     )
+    t.confidence = cap_confidence(_check(confidence, CONFIDENCE, "confidence") or "confirmed", t.source)
     db.add(t)
     db.commit()
     return t
@@ -324,8 +356,10 @@ def update_task(db: Session, *, task_id: int, session_id: Optional[str] = None, 
     checks = {"phase": PHASE, "ownership": OWNERSHIP, "initiative": INITIATIVE,
               "confidence": CONFIDENCE, "source": SOURCE}
     # ラベルが変わるなら記録する（例：推定 → 資料で確認して確定）
-    new_conf = changes.get("confidence") or t.confidence
     new_src = changes.get("source") or t.source
+    new_conf = changes.get("confidence") or t.confidence
+    if changes.get("confidence") and new_conf in _CONF_RANK:
+        new_conf = changes["confidence"] = cap_confidence(new_conf, new_src)
     if new_conf in _CONF_RANK and new_src in SOURCE:
         log_label_change(
             db, entity_type="task", entity_id=str(t.id), old_confidence=t.confidence, new_confidence=new_conf,
@@ -350,11 +384,19 @@ def add_tool_usage(
     category: Optional[str] = None,
     usage_detail: Optional[str] = None,
     depth: Optional[str] = None,
-    confidence: str = "confirmed",
-    source: str = "memory",
+    confidence: Optional[str] = None,
+    source: Optional[str] = None,
     session_id: Optional[str] = None,
 ) -> ProjectTool:
+    """プロジェクトで使ったツールを記録する。記録済みなら保存し直す。
+
+    - 新規：confidence・source が空なら確定・本人の記憶
+    - 保存し直し：空の項目は変えない（以前は空でも確定で上書きしていたため、想起が勝手に確定に上がっていた）
+    """
     _require_project(db, project_id)
+    _check(confidence, CONFIDENCE, "confidence")
+    _check(source, SOURCE, "source")
+    _check(depth, DEPTH, "depth")
     _check(category, TOOL_CATEGORY, "category")
     tool = db.scalar(select(Tool).where(Tool.name == tool_name))
     if tool is None:
@@ -365,18 +407,22 @@ def add_tool_usage(
     if pt is None:
         pt = ProjectTool(project_id=project_id, tool_id=tool.id)
         db.add(pt)
+        new_src = source or "memory"
+        new_conf = cap_confidence(confidence or "confirmed", new_src)
     else:
+        new_src = source or pt.source
+        new_conf = cap_confidence(confidence, new_src) if confidence else pt.confidence
         # 記録済みのツールを、別のラベルで保存し直した（例：想起 → 資料で確認して確定）
         log_label_change(
             db, entity_type="project_tool", entity_id=f"{project_id}:{tool.id}",
-            old_confidence=pt.confidence, new_confidence=_check(confidence, CONFIDENCE, "confidence") or "confirmed",
-            old_source=pt.source, new_source=_check(source, SOURCE, "source") or "memory",
+            old_confidence=pt.confidence, new_confidence=new_conf,
+            old_source=pt.source, new_source=new_src,
             trigger=trigger_for(source or "memory"), session_id=session_id,
         )
     pt.usage_detail = usage_detail or pt.usage_detail
-    pt.depth = _check(depth, DEPTH, "depth") or pt.depth
-    pt.confidence = _check(confidence, CONFIDENCE, "confidence") or "confirmed"
-    pt.source = _check(source, SOURCE, "source") or "memory"
+    pt.depth = depth or pt.depth
+    pt.confidence = new_conf
+    pt.source = new_src
     db.commit()
     return pt
 
@@ -388,18 +434,19 @@ def add_achievement(
     description: str,
     metric_value: Optional[str] = None,
     is_estimate: bool = False,
-    confidence: str = "confirmed",
-    source: str = "memory",
+    confidence: Optional[str] = None,
+    source: Optional[str] = None,
 ) -> Achievement:
+    """成果を1件記録する。confidence・source が空なら確定・本人の記憶"""
     _require_project(db, project_id)
     a = Achievement(
         project_id=project_id,
         description=description,
         metric_value=metric_value or None,
         is_estimate=bool(is_estimate),
-        confidence=_check(confidence, CONFIDENCE, "confidence") or "confirmed",
         source=_check(source, SOURCE, "source") or "memory",
     )
+    a.confidence = cap_confidence(_check(confidence, CONFIDENCE, "confidence") or "confirmed", a.source)
     db.add(a)
     db.commit()
     return a
@@ -415,7 +462,7 @@ def add_episode(
     action: Optional[str] = None,
     result: Optional[str] = None,
     learned: Optional[str] = None,
-    confidence: str = "confirmed",
+    confidence: Optional[str] = None,
 ) -> Episode:
     _require_project(db, project_id)
     e = Episode(

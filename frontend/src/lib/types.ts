@@ -192,12 +192,15 @@ export type InterviewEvent =
   | { type: "error"; message: string }
   | { type: "done" };
 
-// AI がラベル・情報源を選び直したこと（backend の tools._done と対応）
+// AI が指定したラベル・情報源と、保存した値が違うこと（backend の tools._done と対応）
+// reason：invalid＝決まっていない値で断られ、AI が選び直した／ai_suggested＝選択肢から選んだ回答なので確定を想起に下げた
+// （古い会話の保存データには reason が無いので、無ければ invalid として扱う）
 export type Relabeled = {
   field: "confidence" | "source" | "period_confidence";
-  rejected: string; // AI が最初に渡した、決まっていない値
-  saved: string | null; // 選び直して保存した値
+  rejected: string; // AI が最初に渡した値
+  saved: string | null; // 保存した値
   savedLabel: string;
+  reason?: "invalid" | "ai_suggested";
 };
 
 // 本人が画面からラベルを直した結果（PUT /api/factdb/facts/{kind}/{entityId}/label。schemas.FactLabelUpdated）

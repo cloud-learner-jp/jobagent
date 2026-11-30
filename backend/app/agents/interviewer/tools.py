@@ -9,6 +9,12 @@
 ラベルの選び直し：AI が決まっていない値（confidence="maybe" など）を渡すと、保存せずにエラー文を返して言い直させる。
 そのあと同じツールで保存できたら、保存チップに「選び直し」の印（relabeled）を付け、label_changes にも残す。
 本人は画面でそれを見て、違っていればラベルを直せる（PUT /api/factdb/facts/{kind}/{id}/label）。
+
+選択肢から選んだ回答（source=ai_suggested）に AI が confirmed を付けたら、factdb が recalled に下げて保存する。
+これも保存チップに印（relabeled、reason="ai_suggested"）を付けて本人に見せる。
+
+言い直しの上限：同じツールでラベル・情報源の値を続けて MAX_LABEL_REJECTS 回断ったら、その発言の中では
+そのツールで保存させない（推測で選び直し続けるのを止め、本人に確からしさを聞かせる）。
 """
 from __future__ import annotations
 
@@ -46,41 +52,80 @@ def _saved(
         # どの事実か（画面からラベルを直すときに使う。ツールは「プロジェクトID:ツールID」）
         "entityId": entity_id,
         "source": source,
-        # AI が決まっていない値で断られ、選び直したときだけ入る（_done が付ける）
+        # AI が決まっていない値で断られ選び直したとき、または選択肢から選んだ回答を想起に下げたときだけ入る（_done が付ける）
         "relabeled": None,
     }
 
 
-# 会話ごと・ツールごとの「直前に断った値」。{会話ID: {ツール名: {"field": ..., "rejected": ...}}}
+# 会話ごと・ツールごとの「直前に断った値」。{会話ID: {ツール名: {"field": ..., "rejected": ..., "count": 続けて断った回数}}}
 # 1回の発言の中だけ有効（runner が発言のはじめに reset_turn で消す）
 _rejected: dict[str, dict[str, dict]] = {}
+# 言い直しの上限に達して、この発言の中では保存させないツール。{会話ID: {ツール名, ...}}
+_locked: dict[str, set[str]] = {}
+
+# 同じツールでラベル・情報源の値を続けて何回断ったら、その発言の中では保存させないか
+MAX_LABEL_REJECTS = 2
+
+LOCKED_MESSAGE = (
+    "ラベル（確からしさ・情報源）の指定を続けて{n}回まちがえたため、この発言では {name} で保存できません。"
+    "推測で選び直さず、本人に確からしさ（はっきり覚えている／選択肢を見て思い出した／たぶん）を聞いてから、"
+    "次の発言で保存してください。"
+)
 
 
 def reset_turn(session_id: str) -> None:
     _rejected.pop(session_id, None)
+    _locked.pop(session_id, None)
 
 
 def build_tools(session_id: str) -> list:
     """セッションごとにツールを作る（インタビュー履歴にセッションIDを残すため）"""
 
+    def _locked_error(name: str) -> Optional[str]:
+        """言い直しの上限に達していたら、保存せずに返すエラー文"""
+        if name in _locked.get(session_id, set()):
+            return _err(FactDbError(LOCKED_MESSAGE.format(n=MAX_LABEL_REJECTS, name=name)))
+        return None
+
     def _fail(name: str, e: FactDbError) -> str:
-        """保存できなかった。ラベル・情報源の値を断ったなら覚えておく（次に保存できたら選び直しと分かる）"""
+        """保存できなかった。ラベル・情報源の値を断ったなら覚えておく（次に保存できたら選び直しと分かる）。
+
+        続けて MAX_LABEL_REJECTS 回断ったら、この発言の中ではそのツールで保存させない
+        """
         if e.field in factdb.LABEL_FIELDS and e.value:
-            _rejected.setdefault(session_id, {})[name] = {"field": e.field, "rejected": e.value}
+            prev = _rejected.get(session_id, {}).get(name)
+            count = (prev["count"] if prev else 0) + 1
+            _rejected.setdefault(session_id, {})[name] = {"field": e.field, "rejected": e.value, "count": count}
+            if count >= MAX_LABEL_REJECTS:
+                _locked.setdefault(session_id, set()).add(name)
+                return _err(FactDbError(f"{e}\n" + LOCKED_MESSAGE.format(n=count, name=name)))
         return _err(e)
 
-    def _done(db, name: str, ui: dict, values: dict) -> dict:
-        """保存できた。同じツールが直前に断られていたら、選び直しの印を付けて記録する。
+    def _done(db, name: str, ui: dict, values: dict, result: dict, *, requested: str = "") -> dict:
+        """保存できた。印を付けて記録する。
 
+        - 同じツールが直前に断られていたら「選び直し」（reason="invalid"）
+        - AI が confirmed を指定したのに、選択肢から選んだ回答なので想起で保存したら（reason="ai_suggested"）。
+          LLM にも result["note"] で伝える（「確定で保存しました」と言わせない）
         values：保存した値（{"confidence": ..., "source": ..., "period_confidence": ...}）
+        requested：AI が指定した confidence
         """
         r = _rejected.get(session_id, {}).pop(name, None)
         if r and ui.get("entityId"):
             saved = values.get(r["field"])
-            ui["relabeled"] = {**r, "saved": saved, "savedLabel": CONF_LABEL.get(saved or "", saved or "")}
+            ui["relabeled"] = {"field": r["field"], "rejected": r["rejected"], "saved": saved,
+                               "savedLabel": CONF_LABEL.get(saved or "", saved or ""), "reason": "invalid"}
             factdb.log_ai_relabel(db, kind=ui["kind"], entity_id=ui["entityId"], field=r["field"],
                                   rejected=r["rejected"], saved=saved, session_id=session_id)
             db.commit()
+        if requested == "confirmed" and factdb.cap_confidence(requested, values.get("source")) != requested:
+            if ui.get("entityId"):
+                ui["relabeled"] = {"field": "confidence", "rejected": "confirmed", "saved": "recalled",
+                                   "savedLabel": CONF_LABEL["recalled"], "reason": "ai_suggested"}
+                factdb.log_ai_cap(db, kind=ui["kind"], entity_id=ui["entityId"], session_id=session_id)
+                db.commit()
+            cap_note = "選択肢から選んだ回答（ai_suggested）なので、confirmed ではなく recalled で保存しました。"
+            result["note"] = f"{result['note']} {cap_note}" if result.get("note") else cap_note
         return ui
 
     @tool
@@ -128,6 +173,8 @@ def build_tools(session_id: str) -> list:
             confidence: プロジェクト全体の確からしさ。新規作成時に指定（空なら confirmed）。更新時は通常は空
             source: memory / document / ai_suggested。新規作成時に指定（空なら memory）。更新しても変わらない
         """
+        if locked := _locked_error("save_project"):
+            return locked
         try:
             with SessionLocal() as db:
                 p = factdb.upsert_project(
@@ -151,9 +198,10 @@ def build_tools(session_id: str) -> list:
                         f"今回の項目に個別のラベルを付けました。項目ごとのラベル: {detail}"
                     )
                 ui = _saved("project", f"{p.id} {p.title}", p.confidence, p.id, entity_id=p.id, source=p.source)
-                return _ok(result, _done(db, "save_project", ui, {
-                    "confidence": p.confidence, "source": p.source,
-                    "period_confidence": factdb.project_to_dict(p)["periodConfidence"]}))
+                ui = _done(db, "save_project", ui, {
+                    "confidence": p.confidence, "source": source or p.source,
+                    "period_confidence": factdb.project_to_dict(p)["periodConfidence"]}, result, requested=confidence)
+                return _ok(result, ui)
         except FactDbError as e:
             return _fail("save_project", e)
 
@@ -165,8 +213,8 @@ def build_tools(session_id: str) -> list:
         ownership: str = "",
         initiative: str = "",
         frequency: str = "",
-        confidence: str = "confirmed",
-        source: str = "memory",
+        confidence: str = "",
+        source: str = "",
     ) -> str:
         """プロジェクト内で実際に行った作業を1件記録する。
 
@@ -177,9 +225,11 @@ def build_tools(session_id: str) -> list:
             ownership: 主担当 / 分担 / 補助 / 見学のみ
             initiative: 自主提案 / 指示 / 不明
             frequency: 頻度（例: 毎日、月1回）
-            confidence: confirmed / recalled / estimated
-            source: memory / document / ai_suggested
+            confidence: confirmed / recalled / estimated（空なら新規は confirmed）
+            source: memory / document / ai_suggested（空なら新規は memory。ai_suggested なら confirmed は recalled になる）
         """
+        if locked := _locked_error("save_task"):
+            return locked
         try:
             with SessionLocal() as db:
                 t = factdb.add_task(
@@ -189,8 +239,10 @@ def build_tools(session_id: str) -> list:
                 )
                 ui = _saved("task", t.description, t.confidence, project_id, t.initiative,
                             entity_id=str(t.id), source=t.source)
-                return _ok({"task_id": t.id},
-                           _done(db, "save_task", ui, {"confidence": t.confidence, "source": t.source}))
+                result = {"task_id": t.id}
+                ui = _done(db, "save_task", ui, {"confidence": t.confidence, "source": t.source}, result,
+                           requested=confidence)
+                return _ok(result, ui)
         except FactDbError as e:
             return _fail("save_task", e)
 
@@ -213,6 +265,8 @@ def build_tools(session_id: str) -> list:
             frequency: 頻度
             confidence: confirmed / recalled / estimated
         """
+        if locked := _locked_error("update_task"):
+            return locked
         try:
             with SessionLocal() as db:
                 t = factdb.update_task(
@@ -222,8 +276,10 @@ def build_tools(session_id: str) -> list:
                 detail = " / ".join(x for x in [t.ownership, t.initiative] if x)
                 ui = _saved("task", f"{t.description}（{detail}）", t.confidence, t.project_id, t.initiative,
                             entity_id=str(t.id), source=t.source)
-                return _ok({"task_id": t.id},
-                           _done(db, "update_task", ui, {"confidence": t.confidence, "source": t.source}))
+                result = {"task_id": t.id}
+                ui = _done(db, "update_task", ui, {"confidence": t.confidence, "source": t.source}, result,
+                           requested=confidence)
+                return _ok(result, ui)
         except FactDbError as e:
             return _fail("update_task", e)
 
@@ -234,10 +290,10 @@ def build_tools(session_id: str) -> list:
         category: str = "",
         usage_detail: str = "",
         depth: str = "",
-        confidence: str = "confirmed",
-        source: str = "memory",
+        confidence: str = "",
+        source: str = "",
     ) -> str:
-        """プロジェクトで使ったツール・技術を記録する。
+        """プロジェクトで使ったツール・技術を記録する。記録済みのツールなら保存し直す（空の項目は変わらない）。
 
         Args:
             project_id: プロジェクトID
@@ -245,9 +301,11 @@ def build_tools(session_id: str) -> list:
             category: OS / クラウド / 監視 / 言語 / DB / ミドルウェア / CI/CD / IaC / チケット/コミュニケーション / AI / その他
             usage_detail: 使い方（例: アラーム確認とログ検索）
             depth: 閲覧のみ / 操作 / 設定変更 / 設計・構築
-            confidence: confirmed / recalled / estimated
-            source: memory / document / ai_suggested
+            confidence: confirmed / recalled / estimated（空なら新規は confirmed）
+            source: memory / document / ai_suggested（空なら新規は memory。ai_suggested なら confirmed は recalled になる）
         """
+        if locked := _locked_error("save_tool_usage"):
+            return locked
         try:
             with SessionLocal() as db:
                 pt = factdb.add_tool_usage(
@@ -257,8 +315,10 @@ def build_tools(session_id: str) -> list:
                 )
                 ui = _saved("tool", tool_name, pt.confidence, project_id,
                             entity_id=f"{project_id}:{pt.tool_id}", source=pt.source)
-                return _ok({"tool": tool_name},
-                           _done(db, "save_tool_usage", ui, {"confidence": pt.confidence, "source": pt.source}))
+                result = {"tool": tool_name}
+                ui = _done(db, "save_tool_usage", ui, {"confidence": pt.confidence, "source": pt.source}, result,
+                           requested=confidence)
+                return _ok(result, ui)
         except FactDbError as e:
             return _fail("save_tool_usage", e)
 
@@ -268,8 +328,8 @@ def build_tools(session_id: str) -> list:
         description: str,
         metric_value: str = "",
         is_estimate: bool = False,
-        confidence: str = "confirmed",
-        source: str = "memory",
+        confidence: str = "",
+        source: str = "",
     ) -> str:
         """成果や数字を記録する。
 
@@ -278,9 +338,11 @@ def build_tools(session_id: str) -> list:
             description: 成果の内容（例: 一次対応時間の短縮）
             metric_value: 数値（例: 約30%）。無ければ空
             is_estimate: 体感・概算の数字なら true
-            confidence: confirmed / recalled / estimated
-            source: memory / document / ai_suggested
+            confidence: confirmed / recalled / estimated（空なら新規は confirmed）
+            source: memory / document / ai_suggested（空なら新規は memory。ai_suggested なら confirmed は recalled になる）
         """
+        if locked := _locked_error("save_achievement"):
+            return locked
         try:
             with SessionLocal() as db:
                 a = factdb.add_achievement(
@@ -290,8 +352,10 @@ def build_tools(session_id: str) -> list:
                 )
                 label = a.description + (f"（{a.metric_value}）" if a.metric_value else "")
                 ui = _saved("achievement", label, a.confidence, project_id, entity_id=str(a.id), source=a.source)
-                return _ok({"achievement_id": a.id},
-                           _done(db, "save_achievement", ui, {"confidence": a.confidence, "source": a.source}))
+                result = {"achievement_id": a.id}
+                ui = _done(db, "save_achievement", ui, {"confidence": a.confidence, "source": a.source}, result,
+                           requested=confidence)
+                return _ok(result, ui)
         except FactDbError as e:
             return _fail("save_achievement", e)
 
@@ -304,7 +368,7 @@ def build_tools(session_id: str) -> list:
         action: str = "",
         result: str = "",
         learned: str = "",
-        confidence: str = "confirmed",
+        confidence: str = "",
     ) -> str:
         """面談で話せるエピソードを STAR 形式で記録する。
 
@@ -318,6 +382,8 @@ def build_tools(session_id: str) -> list:
             learned: 学んだこと
             confidence: confirmed / recalled / estimated
         """
+        if locked := _locked_error("save_episode"):
+            return locked
         try:
             with SessionLocal() as db:
                 e = factdb.add_episode(
@@ -325,7 +391,8 @@ def build_tools(session_id: str) -> list:
                     action=action, result=result, learned=learned, confidence=confidence,
                 )
                 ui = _saved("episode", e.title, e.confidence, project_id, entity_id=str(e.id))
-                return _ok({"episode_id": e.id}, _done(db, "save_episode", ui, {"confidence": e.confidence}))
+                result = {"episode_id": e.id}
+                return _ok(result, _done(db, "save_episode", ui, {"confidence": e.confidence}, result))
         except FactDbError as err:
             return _fail("save_episode", err)
 

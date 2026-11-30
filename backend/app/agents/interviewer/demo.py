@@ -162,10 +162,13 @@ async def stream_demo(session_id: str, user_message: str) -> AsyncIterator[dict]
     if st.step == 4:
         tasks = picked or ([answer] if answer and DONT_REMEMBER not in answer else [])
         conf, src = _conf_for(answer, bool(picked))
-        for t in tasks:
+        for i, t in enumerate(tasks):
             phase = "障害対応" if "障害" in t or "アラート" in t else ("改善" if "手順書" in t else "運用")
+            # 本物の AI がときどきする間違いの再現：選択肢から選んだ回答に「確定」を付ける。
+            # コードが「想起」に下げて保存し、保存チップに「選択肢から選んだ回答なので想起で保存しました」と出る
+            c = "confirmed" if i == 0 and src == "ai_suggested" else conf
             res = _call(tools, "save_task", project_id=st.project_id, description=t,
-                        phase=phase, confidence=conf, source=src)
+                        phase=phase, confidence=c, source=src)
             yield {"type": "tool", "name": "save_task"}
             if res.get("ui"):
                 yield res["ui"]

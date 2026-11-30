@@ -396,8 +396,23 @@ AI が言い直す。この「選び直し」が本人に見えず、記録に�
 - デモの台本：ツールの1件目で、AI が「probably」を渡して断られ、選び直す場面を再現
 - ついでに直した不具合：`save_tool_usage` で category を省くと、空文字が DB の CHECK 制約に通らずエラーになっていた
 - テスト：`tests/test_label_review.py`（8件）
-- 残り（前の検討から）：選択肢から選んだ回答（source=ai_suggested）のラベルの上限を `recalled` にする、
-  作業・ツール・成果の保存し直しでラベルを勝手に上げない（初期値 `confirmed` をやめる）、言い直しの回数の上限
+- ~~残り（前の検討から）~~ → 次の「ラベルを勝手に上げないルール」で対応済み
+
+### ラベルを勝手に上げないルール ✅（PR: feature/label-guards、2026-11-30）
+- **選択肢から選んだ回答は「想起」まで**：source=ai_suggested で confirmed が渡されたら、`factdb.cap_confidence` が
+  recalled に下げて保存する（プロジェクト・項目ごとのラベル・作業・ツール・成果。エピソードは source が無いので対象外）
+  - エラーにしない理由：言い直させると、AI が source を memory に変えて確定のまま通す恐れがあるため
+  - 保存チップに印（`relabeled.reason="ai_suggested"`）と「選択肢から選んだ回答なので想起で保存しました」、
+    `label_changes` に system で記録（`factdb.log_ai_cap`）、AI には結果の note で伝える
+  - 本人が画面の「直す」で確定にするのは自由（`relabel_fact` は下げない）。資料で確かめたなら source=document で上げられる
+  - プロジェクトの更新で source を渡さなければ、最初に登録したときの source で判断する
+- **保存し直しでラベルを変えない**：保存ツールの confidence・source の初期値を空に。新規なら確定・memory、
+  保存し直し（`add_tool_usage` の記録済みツール）では空の項目を変えない（以前は確定で上書きしていた）
+- **言い直しの上限**：同じツールでラベル・情報源の値を続けて2回断ったら（`tools.MAX_LABEL_REJECTS`）、
+  その発言ではそのツールで保存させず、本人に確からしさを聞くよう返す。保存できたら回数は0に戻る
+- 画面：`Relabeled.reason`（古い会話の保存データには無いので、無ければ選び直しとして表示）
+- デモの台本：作業の1件目で、AI が選択肢から選んだ回答に確定を付け、想起に下げられる場面を再現
+- テスト：`tests/test_label_guards.py`（12件）
 
 ### タスク5以降（概要）
 - テスト：`services/factdb.py` の pytest、エージェントのツール単体テスト
